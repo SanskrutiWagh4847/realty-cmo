@@ -132,9 +132,14 @@ export interface BusinessSettings {
 const globalForDb = globalThis as unknown as { __realtyCmoDb?: SqliteDB };
 
 function openDatabase(): SqliteDB {
-  const configured = process.env.SQLITE_DB_PATH || "./data/realty-cmo.db";
-  const dbPath = path.isAbsolute(configured)
-    ? configured
+  const configured = process.env.SQLITE_DB_PATH?.trim();
+  const renderDisk = process.env.RENDER_DISK_PATH?.trim();
+  const dbPath = configured
+    ? path.isAbsolute(configured)
+      ? configured
+      : path.resolve(/*turbopackIgnore: true*/ process.cwd(), configured)
+    : renderDisk
+    ? path.join(renderDisk, "realty-cmo.db")
     : path.join(/*turbopackIgnore: true*/ process.cwd(), "data", "realty-cmo.db");
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
 
@@ -275,6 +280,13 @@ function initSchema(db: SqliteDB) {
       content TEXT NOT NULL,
       used_docs_json TEXT NOT NULL DEFAULT '[]',
       ai_source TEXT NOT NULL DEFAULT 'template',
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+
+    CREATE TABLE IF NOT EXISTS media_assets (
+      filename TEXT PRIMARY KEY,
+      mime_type TEXT NOT NULL,
+      data BLOB NOT NULL,
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);

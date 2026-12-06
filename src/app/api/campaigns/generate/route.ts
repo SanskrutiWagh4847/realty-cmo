@@ -104,7 +104,7 @@ export async function POST(req: Request) {
     .filter(Boolean);
 
   const slug = `${contentType}-${property.id || "custom"}-${Date.now()}`;
-  const rendered = renderCampaignMedia({
+  const rendered = await renderCampaignMedia({
     idSlug: slug,
     contentType,
     propertyType: property.property_type,

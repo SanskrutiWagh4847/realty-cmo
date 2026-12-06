@@ -5,6 +5,7 @@ import { getSessionUser } from "@/lib/auth";
 import { getDb, getSettings, type CampaignRecord, type ReelScene } from "@/lib/db";
 import { publishCampaignToInstagram } from "@/lib/instagram";
 import { renderCampaignMedia } from "@/lib/media-render";
+import { isCloudinaryConfigured, saveMediaAsset, uploadToCloudinary } from "@/lib/media-storage";
 
 function parseScenesSafe(json: string): ReelScene[] {
   try {
@@ -93,7 +94,7 @@ export async function PATCH(
   if (body.action === "re_render") {
     const settings = getSettings(user.id);
     const slug = `${existing.content_type}-${campId}-${Date.now()}`;
-    const rendered = renderCampaignMedia({
+    const rendered = await renderCampaignMedia({
       idSlug: slug,
       contentType: existing.content_type,
       propertyType: existing.property_type,
@@ -126,11 +127,14 @@ export async function PATCH(
     const ext = body.mediaExt === "webm" || body.mediaExt === "mp4" ? body.mediaExt : "png";
     const cleaned = body.mediaBase64.replace(/^data:[^;]+;base64,/, "");
     const buf = Buffer.from(cleaned, "base64");
-    const outDir = path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "generated");
-    fs.mkdirSync(outDir, { recursive: true });
     const filename = `campaign-${campId}-export.${ext}`;
-    fs.writeFileSync(path.join(outDir, filename), buf);
-    const urlPath = `/api/media/${filename}`;
+    const mime = ext === "png" ? "image/png" : ext === "mp4" ? "video/mp4" : "video/webm";
+    saveMediaAsset(filename, mime, buf, "generated");
+    let urlPath = `/api/media/${filename}`;
+    if (isCloudinaryConfigured()) {
+      const cloudUrl = await uploadToCloudinary(buf, filename, ext === "png" ? "image" : "video");
+      if (cloudUrl) urlPath = cloudUrl;
+    }
 
     if (ext === "png") {
       db.prepare("UPDATE campaigns SET media_url = ? WHERE id = ? AND user_id = ?").run(

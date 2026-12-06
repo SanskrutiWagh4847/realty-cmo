@@ -1,16 +1,17 @@
-import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
+import { getDb, getSettings, type CampaignRecord, type ReelScene } from "@/lib/db";
+import { renderCampaignMedia } from "@/lib/media-render";
+import { MIME_MAP, readMediaAsset } from "@/lib/media-storage";
 
-const MIME_MAP: Record<string, string> = {
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".webp": "image/webp",
-  ".svg": "image/svg+xml",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-};
+function parseScenesSafe(json: string): ReelScene[] {
+  try {
+    const parsed = JSON.parse(json);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
 
 export async function GET(
   _req: Request,
@@ -24,23 +25,48 @@ export async function GET(
     return NextResponse.json({ error: "Unsupported media type" }, { status: 400 });
   }
 
-  const candidates = [
-    path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "generated", safeName),
-    path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "uploads", safeName),
-    path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "images", safeName),
-  ];
+  let asset = readMediaAsset(safeName);
 
-  const found = candidates.find((p) => fs.existsSync(p));
-  if (!found) {
+  // Self-healing fallback: if a campaign's generated file was lost on container restart,
+  // re-render it on demand from the campaign record in SQLite.
+  if (!asset && (ext === ".jpg" || ext === ".mp4")) {
+    const db = getDb();
+    const camp = db
+      .prepare("SELECT * FROM campaigns WHERE media_url LIKE ? OR video_url LIKE ? LIMIT 1")
+      .get(`%${safeName}`, `%${safeName}`) as CampaignRecord | undefined;
+
+    if (camp) {
+      const settings = getSettings(camp.user_id || 1);
+      const idSlug = path.basename(safeName, ext);
+      await renderCampaignMedia({
+        idSlug,
+        contentType: camp.content_type,
+        propertyType: camp.property_type,
+        businessName: settings.business_name,
+        propertyTitle: camp.property_title,
+        headline: camp.headline,
+        subheadline: camp.subheadline,
+        specBadge: camp.spec_badge,
+        cta: camp.cta,
+        location: settings.city,
+        bgImageUrl: camp.bg_image_url,
+        templateStyle: camp.template_style || "modern_mint",
+        aspectRatio: camp.aspect_ratio || "1:1",
+        scenes: parseScenesSafe(camp.scenes_json),
+      });
+      asset = readMediaAsset(safeName);
+    }
+  }
+
+  if (!asset) {
     return NextResponse.json({ error: "Media file not found" }, { status: 404 });
   }
 
-  const data = fs.readFileSync(found);
-  return new NextResponse(data, {
+  return new NextResponse(new Uint8Array(asset.buffer), {
     status: 200,
     headers: {
-      "Content-Type": contentType,
-      "Content-Length": String(data.byteLength),
+      "Content-Type": asset.mimeType || contentType,
+      "Content-Length": String(asset.buffer.byteLength),
       "Cache-Control": "public, max-age=3600",
       "Access-Control-Allow-Origin": "*",
     },

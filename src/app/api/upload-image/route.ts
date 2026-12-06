@@ -1,7 +1,12 @@
-import fs from "node:fs";
 import path from "node:path";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
+import {
+  isCloudinaryConfigured,
+  MIME_MAP,
+  saveMediaAsset,
+  uploadToCloudinary,
+} from "@/lib/media-storage";
 
 const ALLOWED_IMG_EXTS = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 
@@ -28,12 +33,17 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Image must be under 8 MB." }, { status: 400 });
     }
 
-    const uploadDir = path.join(/*turbopackIgnore: true*/ process.cwd(), "public", "uploads");
-    fs.mkdirSync(uploadDir, { recursive: true });
     const filename = `prop-${Date.now()}${ext}`;
-    fs.writeFileSync(path.join(uploadDir, filename), buf);
+    const mime = MIME_MAP[ext] || "image/jpeg";
+    saveMediaAsset(filename, mime, buf, "uploads");
 
-    return NextResponse.json({ imageUrl: `/api/media/${filename}` }, { status: 201 });
+    let imageUrl = `/api/media/${filename}`;
+    if (isCloudinaryConfigured()) {
+      const cloudUrl = await uploadToCloudinary(buf, filename, "image");
+      if (cloudUrl) imageUrl = cloudUrl;
+    }
+
+    return NextResponse.json({ imageUrl }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Image upload failed." },

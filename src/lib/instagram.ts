@@ -1,6 +1,8 @@
+import path from "node:path";
 import type { CampaignRecord, ReelScene } from "./db";
 import { getDb, getSettings } from "./db";
 import { renderCampaignMedia } from "./media-render";
+import { readMediaAsset } from "./media-storage";
 
 export interface PublishOutcome {
   ok: boolean;
@@ -10,13 +12,35 @@ export interface PublishOutcome {
   message: string;
 }
 
+function isLocalOrTunnelUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return (
+    lower.includes("localhost") ||
+    lower.includes("127.0.0.1") ||
+    lower.includes("ngrok")
+  );
+}
+
 export function resolvePublicBaseUrl(requestOrigin?: string): string {
+  const isProd = process.env.NODE_ENV === "production";
   const configured = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || "";
   const renderUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, "") || "";
 
-  if (renderUrl.startsWith("https://") && (!configured.startsWith("https://") || configured.includes("ngrok"))) {
-    return renderUrl;
+  if (isProd) {
+    // In production (e.g. Render), never use localhost or ngrok URLs
+    if (configured.startsWith("https://") && !isLocalOrTunnelUrl(configured)) {
+      return configured;
+    }
+    if (renderUrl.startsWith("https://") && !isLocalOrTunnelUrl(renderUrl)) {
+      return renderUrl;
+    }
+    if (requestOrigin && requestOrigin.startsWith("https://") && !isLocalOrTunnelUrl(requestOrigin)) {
+      return requestOrigin.replace(/\/+$/, "");
+    }
+    return "";
   }
+
+  // Local development: allow configured ngrok https:// URL
   if (configured.startsWith("https://")) return configured;
   if (renderUrl.startsWith("https://")) return renderUrl;
   if (requestOrigin && requestOrigin.startsWith("https://")) {
@@ -40,7 +64,10 @@ export function isMetaLiveConfigured(requestOrigin?: string): {
   if (!baseUrl.startsWith("https://")) {
     return {
       configured: false,
-      reason: "PUBLIC_BASE_URL must be an https:// URL (e.g. your Render URL or ngrok URL)",
+      reason:
+        process.env.NODE_ENV === "production"
+          ? "PUBLIC_BASE_URL must be your deployed https:// domain (localhost/ngrok cannot be used in production)"
+          : "PUBLIC_BASE_URL must be an https:// URL (e.g. your ngrok URL locally or deployed domain)",
     };
   }
   return { configured: true };
@@ -56,21 +83,30 @@ function parseScenesSafe(json: string): ReelScene[] {
 }
 
 /**
- * Ensures the campaign has Meta-compatible JPEG (for Post) and MP4 (for Reel)
- * served via /api/media/... before attempting Instagram Graph API upload.
+ * Ensures the campaign has Meta-compatible JPEG (for Post) and MP4 (for Reel),
+ * and ensures the file actually exists in storage (or on external Cloudinary HTTPS CDN).
  */
-function ensureMetaCompatibleMedia(campaign: CampaignRecord): CampaignRecord {
-  const needsImageUpgrade = !campaign.media_url.match(/\.(jpe?g|png)$/i);
+async function ensureMetaCompatibleMedia(campaign: CampaignRecord): Promise<CampaignRecord> {
+  const mediaMissingOnStorage =
+    !campaign.media_url.startsWith("https://") &&
+    !readMediaAsset(path.basename(campaign.media_url));
+  const videoMissingOnStorage =
+    campaign.content_type === "reel" &&
+    (!campaign.video_url ||
+      (!campaign.video_url.startsWith("https://") &&
+        !readMediaAsset(path.basename(campaign.video_url))));
+
+  const needsImageUpgrade = !campaign.media_url.match(/\.(jpe?g|png)/i) || mediaMissingOnStorage;
   const needsReelVideo =
     campaign.content_type === "reel" &&
-    (!campaign.video_url || !campaign.video_url.endsWith(".mp4"));
+    (!campaign.video_url || !campaign.video_url.includes(".mp4") || videoMissingOnStorage);
 
   if (!needsImageUpgrade && !needsReelVideo) {
     return campaign;
   }
 
   const settings = getSettings(campaign.user_id || 1);
-  const rendered = renderCampaignMedia({
+  const rendered = await renderCampaignMedia({
     idSlug: `${campaign.content_type}-${campaign.id}-${Date.now()}`,
     contentType: campaign.content_type,
     propertyType: campaign.property_type,
@@ -82,6 +118,8 @@ function ensureMetaCompatibleMedia(campaign: CampaignRecord): CampaignRecord {
     cta: campaign.cta,
     location: settings.city,
     bgImageUrl: campaign.bg_image_url,
+    templateStyle: campaign.template_style || "modern_mint",
+    aspectRatio: campaign.aspect_ratio || "1:1",
     scenes: parseScenesSafe(campaign.scenes_json),
   });
 
@@ -107,7 +145,7 @@ export async function publishCampaignToInstagram(
   rawCampaign: CampaignRecord,
   requestOrigin?: string
 ): Promise<PublishOutcome> {
-  const campaign = ensureMetaCompatibleMedia(rawCampaign);
+  const campaign = await ensureMetaCompatibleMedia(rawCampaign);
   const metaCheck = isMetaLiveConfigured(requestOrigin);
   const fullCaption = `${campaign.caption}\n\n${campaign.hashtags}`.trim();
 
@@ -138,7 +176,19 @@ export async function publishCampaignToInstagram(
   }
 
   const mediaRelPath = isReel ? campaign.video_url! : campaign.media_url;
-  const publicMediaUrl = `${publicBase}${mediaRelPath}`;
+  const publicMediaUrl = mediaRelPath.startsWith("https://")
+    ? mediaRelPath
+    : `${publicBase}${mediaRelPath}`;
+
+  if (process.env.NODE_ENV === "production" && isLocalOrTunnelUrl(publicMediaUrl)) {
+    return {
+      ok: false,
+      mode: "live",
+      igMediaId: "",
+      igPermalink: "",
+      message: `Refused to send local/tunnel URL (${publicMediaUrl}) to Meta in production.`,
+    };
+  }
 
   try {
     // Step 1: Create IG Media Container
@@ -179,7 +229,7 @@ export async function publishCampaignToInstagram(
 
     const creationId = createJson.id;
 
-    // Wait for Meta to download & process container (both Posts & Reels need FINISHED status before publish!)
+    // Wait for Meta to download & process container (both Posts & Reels need FINISHED status before publish)
     for (let attempt = 0; attempt < 15; attempt++) {
       await new Promise((r) => setTimeout(r, isReel ? 2500 : 1200));
       const statusRes = await fetch(
@@ -193,7 +243,7 @@ export async function publishCampaignToInstagram(
           mode: "live",
           igMediaId: "",
           igPermalink: "",
-          message: `Meta failed to process ${isReel ? "Reel video" : "Post image"} (${statusJson.status || statusJson.status_code}). Verify ${publicMediaUrl} is reachable over ngrok.`,
+          message: `Meta failed to process ${isReel ? "Reel video" : "Post image"} (${statusJson.status || statusJson.status_code}). Verify ${publicMediaUrl} is publicly reachable.`,
         };
       }
     }

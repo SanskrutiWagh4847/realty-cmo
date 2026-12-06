@@ -175,7 +175,11 @@ export async function PATCH(
       .prepare("SELECT * FROM campaigns WHERE id = ? AND user_id = ?")
       .get(campId, user.id) as unknown as CampaignRecord;
 
-    const outcome = await publishCampaignToInstagram(fresh);
+    const proto = req.headers.get("x-forwarded-proto") || "https";
+    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+    const reqOrigin = host ? `${proto}://${host}` : undefined;
+
+    const outcome = await publishCampaignToInstagram(fresh, reqOrigin);
     if (outcome.ok) {
       db.prepare(
         `UPDATE campaigns

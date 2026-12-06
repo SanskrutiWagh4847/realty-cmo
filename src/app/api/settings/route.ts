@@ -33,9 +33,13 @@ function updateEnvLocal(updates: Record<string, string>) {
   fs.writeFileSync(envPath, out + "\n", "utf8");
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+
+  const proto = req.headers.get("x-forwarded-proto") || "https";
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const reqOrigin = host ? `${proto}://${host}` : undefined;
 
   const settings = getSettings(user.id);
   return NextResponse.json({
@@ -45,7 +49,7 @@ export async function GET() {
       geminiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       geminiKeyMasked: maskSecret(process.env.GEMINI_API_KEY),
       geminiModel: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
-      meta: isMetaLiveConfigured(),
+      meta: isMetaLiveConfigured(reqOrigin),
     },
   });
 }

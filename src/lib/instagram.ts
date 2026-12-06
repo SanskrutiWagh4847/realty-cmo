@@ -10,7 +10,22 @@ export interface PublishOutcome {
   message: string;
 }
 
-export function isMetaLiveConfigured(): {
+export function resolvePublicBaseUrl(requestOrigin?: string): string {
+  const configured = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || "";
+  const renderUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, "") || "";
+
+  if (renderUrl.startsWith("https://") && (!configured.startsWith("https://") || configured.includes("ngrok"))) {
+    return renderUrl;
+  }
+  if (configured.startsWith("https://")) return configured;
+  if (renderUrl.startsWith("https://")) return renderUrl;
+  if (requestOrigin && requestOrigin.startsWith("https://")) {
+    return requestOrigin.replace(/\/+$/, "");
+  }
+  return configured;
+}
+
+export function isMetaLiveConfigured(requestOrigin?: string): {
   configured: boolean;
   reason?: string;
 } {
@@ -19,11 +34,14 @@ export function isMetaLiveConfigured(): {
     return { configured: false, reason: "INSTAGRAM_DEMO_MODE is true (Sandbox Mode active)" };
   }
   if (!process.env.META_ACCESS_TOKEN?.trim() || !process.env.META_IG_USER_ID?.trim()) {
-    return { configured: false, reason: "META_ACCESS_TOKEN or META_IG_USER_ID missing in .env.local" };
+    return { configured: false, reason: "META_ACCESS_TOKEN or META_IG_USER_ID missing in Environment" };
   }
-  const baseUrl = process.env.PUBLIC_BASE_URL?.trim() || "";
+  const baseUrl = resolvePublicBaseUrl(requestOrigin);
   if (!baseUrl.startsWith("https://")) {
-    return { configured: false, reason: "PUBLIC_BASE_URL must be a public https:// URL for Meta to fetch media" };
+    return {
+      configured: false,
+      reason: "PUBLIC_BASE_URL must be an https:// URL (e.g. your Render URL or ngrok URL)",
+    };
   }
   return { configured: true };
 }
@@ -85,9 +103,12 @@ function ensureMetaCompatibleMedia(campaign: CampaignRecord): CampaignRecord {
  * Publishes an approved campaign (Post or Reel) to Instagram via Meta Graph API v21.0,
  * or executes a transparent Sandbox publish when live Meta keys are not configured.
  */
-export async function publishCampaignToInstagram(rawCampaign: CampaignRecord): Promise<PublishOutcome> {
+export async function publishCampaignToInstagram(
+  rawCampaign: CampaignRecord,
+  requestOrigin?: string
+): Promise<PublishOutcome> {
   const campaign = ensureMetaCompatibleMedia(rawCampaign);
-  const metaCheck = isMetaLiveConfigured();
+  const metaCheck = isMetaLiveConfigured(requestOrigin);
   const fullCaption = `${campaign.caption}\n\n${campaign.hashtags}`.trim();
 
   if (!metaCheck.configured) {
@@ -103,7 +124,7 @@ export async function publishCampaignToInstagram(rawCampaign: CampaignRecord): P
 
   const igUserId = process.env.META_IG_USER_ID!.trim();
   const token = process.env.META_ACCESS_TOKEN!.trim();
-  const publicBase = process.env.PUBLIC_BASE_URL!.trim().replace(/\/+$/, "");
+  const publicBase = resolvePublicBaseUrl(requestOrigin);
 
   const isReel = campaign.content_type === "reel";
   if (isReel && !campaign.video_url) {
@@ -218,7 +239,10 @@ export async function publishCampaignToInstagram(rawCampaign: CampaignRecord): P
 /**
  * Checks all 'approved' campaigns whose scheduled_at <= now and auto-publishes them.
  */
-export async function processDueScheduledCampaigns(userId?: number): Promise<number> {
+export async function processDueScheduledCampaigns(
+  userId?: number,
+  requestOrigin?: string
+): Promise<number> {
   const db = getDb();
   const nowIso = new Date().toISOString();
   const due = (
@@ -239,7 +263,7 @@ export async function processDueScheduledCampaigns(userId?: number): Promise<num
 
   let publishedCount = 0;
   for (const camp of due) {
-    const outcome = await publishCampaignToInstagram(camp);
+    const outcome = await publishCampaignToInstagram(camp, requestOrigin);
     if (outcome.ok) {
       db.prepare(
         `UPDATE campaigns

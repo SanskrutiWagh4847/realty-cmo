@@ -3,11 +3,15 @@ import { getSessionUser } from "@/lib/auth";
 import { getDb } from "@/lib/db";
 import { processDueScheduledCampaigns } from "@/lib/instagram";
 
-export async function GET() {
+export async function GET(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const autoPublishedCount = await processDueScheduledCampaigns(user.id);
+  const proto = req.headers.get("x-forwarded-proto") || "https";
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  const reqOrigin = host ? `${proto}://${host}` : undefined;
+
+  const autoPublishedCount = await processDueScheduledCampaigns(user.id, reqOrigin);
 
   const db = getDb();
   const campaigns = db

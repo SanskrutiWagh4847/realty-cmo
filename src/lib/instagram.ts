@@ -155,14 +155,25 @@ export async function publishCampaignToInstagram(
       method: "POST",
       body: params,
     });
-    const createJson = (await createRes.json()) as { id?: string; error?: { message?: string } };
+    const createJson = (await createRes.json()) as {
+      id?: string;
+      error?: {
+        message?: string;
+        code?: number;
+        error_subcode?: number;
+        error_user_msg?: string;
+      };
+    };
     if (!createRes.ok || !createJson.id) {
+      const e = createJson.error;
+      const codeInfo = e?.code ? ` [code=${e.code}${e.error_subcode ? `/${e.error_subcode}` : ""}]` : "";
+      const userHint = e?.error_user_msg ? ` — ${e.error_user_msg}` : "";
       return {
         ok: false,
         mode: "live",
         igMediaId: "",
         igPermalink: "",
-        message: `${createJson.error?.message || "Meta Graph API container creation failed."} (URL: ${publicMediaUrl})`,
+        message: `${e?.message || "Meta Graph API container creation failed."}${codeInfo}${userHint} (URL: ${publicMediaUrl})`,
       };
     }
 

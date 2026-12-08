@@ -2,20 +2,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import {
-  Activity,
   BarChart3,
   Building2,
   Camera,
   LayoutDashboard,
   LogOut,
   MessageSquare,
+  Radio,
   RefreshCw,
-  Settings,
   TrendingUp,
 } from "lucide-react";
 import { AuthView } from "@/components/AuthView";
 import { OverviewTab } from "@/components/OverviewTab";
 import { ContentStudioTab } from "@/components/ContentStudioTab";
+import { LiveInstagramTab } from "@/components/LiveInstagramTab";
 import { SalesAnalysisTab } from "@/components/SalesAnalysisTab";
 import { PredictSalesTab } from "@/components/PredictSalesTab";
 import { ChatbotDocsTab } from "@/components/ChatbotDocsTab";
@@ -73,13 +73,18 @@ export default function HomePage() {
   const loadAll = useCallback(async () => {
     setSyncing(true);
     try {
+      const hdrs = { "ngrok-skip-browser-warning": "true" };
       const [pRes, cRes, sRes, dRes, chRes, setRes] = await Promise.all([
-        fetch("/api/properties").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/campaigns").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/sales").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/documents").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/chat").then((r) => (r.ok ? r.json() : null)),
-        fetch("/api/settings").then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/properties", { headers: hdrs }).then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/campaigns", { cache: "no-store", headers: hdrs }).then((r) =>
+          r.ok ? r.json() : null
+        ),
+        fetch("/api/sales", { headers: hdrs }).then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/documents", { headers: hdrs }).then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/chat", { headers: hdrs }).then((r) => (r.ok ? r.json() : null)),
+        fetch("/api/settings", { cache: "no-store", headers: hdrs }).then((r) =>
+          r.ok ? r.json() : null
+        ),
       ]);
       if (pRes) setProperties(pRes.properties || []);
       if (cRes) setCampaigns(cRes.campaigns || []);
@@ -94,34 +99,61 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
-    fetch("/api/auth/me")
-      .then((r) => r.json())
+    let active = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+
+    fetch("/api/auth/me", {
+      cache: "no-store",
+      signal: controller.signal,
+      headers: { "ngrok-skip-browser-warning": "true" },
+    })
+      .then((r) => (r.ok ? r.json() : { user: null }))
       .then((d) => {
+        if (!active) return;
         setUser(d.user || null);
-        setAuthChecked(true);
       })
-      .catch(() => setAuthChecked(true));
+      .catch(() => {
+        if (!active) return;
+        setUser(null);
+      })
+      .finally(() => {
+        clearTimeout(timer);
+        if (active) setAuthChecked(true);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+      clearTimeout(timer);
+    };
   }, []);
 
   useEffect(() => {
     if (!user) return;
     loadAll();
-    const timer = setInterval(() => {
-      fetch("/api/campaigns")
+    const id = setInterval(() => {
+      fetch("/api/campaigns", {
+        cache: "no-store",
+        headers: { "ngrok-skip-browser-warning": "true" },
+      })
         .then((r) => (r.ok ? r.json() : null))
-        .then((d) => {
-          if (d?.campaigns) {
-            setCampaigns(d.campaigns);
+        .then((cRes) => {
+          if (cRes?.campaigns) {
+            setCampaigns(cRes.campaigns);
             setLastSynced(new Date().toLocaleTimeString());
           }
         })
         .catch(() => {});
-    }, 20000);
-    return () => clearInterval(timer);
+    }, 30000);
+    return () => clearInterval(id);
   }, [user, loadAll]);
 
   async function handleLogout() {
-    await fetch("/api/auth/logout", { method: "POST" });
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      headers: { "ngrok-skip-browser-warning": "true" },
+    });
     setUser(null);
     setProperties([]);
     setCampaigns([]);
@@ -132,8 +164,9 @@ export default function HomePage() {
 
   if (!authChecked) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#F4FAF7] text-sm font-medium text-emerald-800">
-        Loading RealtyCMO...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#f6f5f0] text-sm font-semibold text-zinc-700">
+        <div className="h-8 w-8 rounded-full border-2 border-zinc-300 border-t-[#1f6e43] animate-spin" />
+        Loading Vivek Enterprises Workspace...
       </div>
     );
   }
@@ -149,57 +182,138 @@ export default function HomePage() {
   }
 
   const pendingCount = campaigns.filter((c) => c.status === "pending_approval").length;
+  const companyDisplayName =
+    settingsData?.settings.business_name || user.business_name || "Vivek Enterprises";
 
   const navItems: Array<{ id: TabId; label: string; icon: React.ReactNode; badge?: number }> = [
-    { id: "overview", label: "Overview", icon: <LayoutDashboard className="h-4 w-4" /> },
+    { id: "overview", label: "Home", icon: <LayoutDashboard className="h-3.5 w-3.5" /> },
     {
       id: "studio",
       label: "Content Studio",
-      icon: <Camera className="h-4 w-4" />,
+      icon: <Camera className="h-3.5 w-3.5" />,
       badge: pendingCount > 0 ? pendingCount : undefined,
     },
-    { id: "sales", label: "Sales Analysis", icon: <BarChart3 className="h-4 w-4" /> },
-    { id: "predict", label: "Predict Sales", icon: <TrendingUp className="h-4 w-4" /> },
-    { id: "chat", label: "CMO Chatbot & Docs", icon: <MessageSquare className="h-4 w-4" /> },
-    { id: "setup", label: "Setup & Keys", icon: <Settings className="h-4 w-4" /> },
+    { id: "ig_live", label: "Live Instagram", icon: <Radio className="h-3.5 w-3.5" /> },
+    { id: "sales", label: "Sales & Reach", icon: <BarChart3 className="h-3.5 w-3.5" /> },
+    { id: "predict", label: "Sales Prediction", icon: <TrendingUp className="h-3.5 w-3.5" /> },
+    { id: "chat", label: "AI & PDFs", icon: <MessageSquare className="h-3.5 w-3.5" /> },
+    { id: "setup", label: "Company", icon: <Building2 className="h-3.5 w-3.5" /> },
   ];
 
+  const isHome = tab === "overview";
+
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-slate-50">
-      {/* Modern Architectural Slate Sidebar */}
-      <aside className="w-full md:w-64 shrink-0 border-b md:border-b-0 md:border-r border-slate-800 bg-slate-950 text-slate-100 p-4 flex flex-col justify-between">
-        <div className="space-y-6">
-          <div className="flex items-center gap-2.5 px-2 pt-1">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-teal-500 text-slate-950 shadow-sm">
-              <Building2 className="h-4 w-4" />
-            </div>
-            <div>
-              <p className="text-sm font-bold tracking-tight text-white">RealtyCMO</p>
-              <p className="text-[11px] font-medium text-emerald-400">Flats & Plots AI</p>
+    <div className="min-h-screen flex flex-col bg-[#f6f5f0] text-zinc-900 overflow-x-hidden">
+      {/* Unified Architectural Top Navigation Bar (Overlaid seamlessly on Home Hero, Crisp Bar on Other Tabs) */}
+      <header
+        className={
+          isHome
+            ? "absolute top-0 inset-x-0 z-30 bg-gradient-to-b from-black/75 via-black/40 to-transparent text-white"
+            : "sticky top-0 z-30 bg-[#1e1f21] text-white border-b border-white/10 shadow-sm"
+        }
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex h-16 items-center justify-between gap-4">
+            {/* Brand Logo */}
+            <button
+              onClick={() => setTab("overview")}
+              className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
+            >
+              <div className="flex h-9 w-9 items-center justify-center border border-[#d4bf6b]/55 bg-black/40 text-[#d4bf6b]">
+                <Building2 className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-xs sm:text-sm font-extrabold tracking-[0.16em] uppercase text-white">
+                  {companyDisplayName}
+                </p>
+                <p className="text-[10px] tracking-[0.18em] uppercase text-stone-300 hidden sm:block">
+                  {settingsData?.settings.instagram_handle || "@vivek_enterprises28"}
+                </p>
+              </div>
+            </button>
+
+            {/* Desktop Centered Architectural Links */}
+            <nav className="hidden lg:flex items-center gap-1">
+              {navItems.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    onClick={() => setTab(item.id)}
+                    className={`relative inline-flex items-center gap-1.5 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap transition cursor-pointer ${
+                      active
+                        ? "text-[#e5d287]"
+                        : "text-stone-200/85 hover:text-white"
+                    }`}
+                  >
+                    {item.icon}
+                    {item.label}
+                    {item.badge !== undefined && (
+                      <span className="ml-0.5 rounded-full bg-[#1f6e43] px-1.5 py-0.2 text-[10px] text-white">
+                        {item.badge}
+                      </span>
+                    )}
+                    {active && (
+                      <span className="absolute inset-x-3 bottom-0.5 h-0.5 bg-[#d4bf6b]" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Right Status & Actions */}
+            <div className="flex items-center gap-2.5 shrink-0 text-xs">
+              <span
+                className="hidden sm:inline-flex items-center gap-1.5 border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-medium text-stone-200"
+                title={lastSynced ? `Updated ${lastSynced}` : "Syncing"}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    settingsData?.integrations.meta.configured
+                      ? "bg-emerald-400"
+                      : "bg-amber-400"
+                  }`}
+                />
+                {settingsData?.integrations.meta.configured ? "IG Live" : "IG Preview"}
+              </span>
+
+              <button
+                onClick={loadAll}
+                disabled={syncing}
+                title="Refresh workspace data"
+                className="inline-flex items-center gap-1 border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white hover:bg-white/20 transition cursor-pointer"
+              >
+                <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
+                <span className="hidden xl:inline">Sync</span>
+              </button>
+
+              <button
+                onClick={handleLogout}
+                className="inline-flex items-center gap-1 border border-white/20 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-200 hover:bg-white/15 transition cursor-pointer"
+              >
+                <LogOut className="h-3 w-3" />
+                <span className="hidden sm:inline">Sign Out</span>
+              </button>
             </div>
           </div>
 
-          <nav className="flex md:flex-col gap-1 overflow-x-auto pb-1 md:pb-0">
+          {/* Mobile/Tablet Horizontal Scrollable Links */}
+          <nav className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-2.5 pt-0.5">
             {navItems.map((item) => {
               const active = tab === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => setTab(item.id)}
-                  className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-sm font-medium whitespace-nowrap transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-bold uppercase tracking-wider whitespace-nowrap border transition cursor-pointer ${
                     active
-                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                      : "text-slate-400 hover:bg-slate-900 hover:text-slate-100"
+                      ? "border-[#d4bf6b] bg-[#d4bf6b]/15 text-[#e5d287]"
+                      : "border-white/15 bg-black/25 text-stone-200"
                   }`}
                 >
-                  <span className="inline-flex items-center gap-2.5">
-                    <span className={active ? "text-emerald-400" : "text-slate-500"}>
-                      {item.icon}
-                    </span>
-                    {item.label}
-                  </span>
+                  {item.label}
                   {item.badge !== undefined && (
-                    <span className="rounded-full bg-amber-400/20 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                    <span className="rounded-full bg-[#1f6e43] px-1.5 text-[10px] text-white">
                       {item.badge}
                     </span>
                   )}
@@ -208,93 +322,33 @@ export default function HomePage() {
             })}
           </nav>
         </div>
-
-        {/* Logged-in Client Account Footer */}
-        <div className="hidden md:flex flex-col gap-2.5 pt-4 border-t border-slate-800">
-          <div className="rounded-xl bg-slate-900 p-3 border border-slate-800">
-            <p className="text-xs font-bold text-white truncate">{user.full_name}</p>
-            <p className="text-[11px] font-medium text-emerald-400 truncate">
-              {user.business_name}
-            </p>
-            <p className="text-[10px] text-slate-400 truncate">{user.email}</p>
-          </div>
-          <button
-            onClick={handleLogout}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2 text-xs font-semibold text-slate-300 hover:bg-slate-800 hover:text-white cursor-pointer"
-          >
-            <LogOut className="h-3.5 w-3.5" /> Sign Out
-          </button>
-        </div>
-      </aside>
+      </header>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        {/* Real-Time Top Status Bar */}
-        <header className="border-b border-slate-200/80 bg-white/90 backdrop-blur px-5 md:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700">
-              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-              Real-Time Sync Active
-            </span>
-            <span className="text-slate-400">|</span>
-            <span className="text-slate-600">
-              AI:{" "}
-              <strong className="text-slate-800">
-                {settingsData?.integrations.geminiConfigured
-                  ? settingsData.integrations.geminiModel
-                  : "Not Connected"}
-              </strong>
-            </span>
-            <span className="text-slate-400">|</span>
-            <span className="text-slate-600">
-              IG:{" "}
-              <strong
-                className={
-                  settingsData?.integrations.meta.configured
-                    ? "text-emerald-700"
-                    : "text-amber-700"
-                }
-              >
-                {settingsData?.integrations.meta.configured ? "Live Graph API" : "Sandbox"}
-              </strong>
-            </span>
-          </div>
-
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1 text-slate-500">
-              <Activity className="h-3.5 w-3.5 text-emerald-600" />
-              {lastSynced ? `Synced ${lastSynced}` : "Syncing..."}
-            </span>
-            <button
-              onClick={loadAll}
-              disabled={syncing}
-              className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-            >
-              <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} /> Sync
-            </button>
-            <button
-              onClick={handleLogout}
-              className="md:hidden inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 font-semibold text-slate-700 cursor-pointer"
-            >
-              <LogOut className="h-3 w-3" /> Sign Out
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 p-5 md:p-8 max-w-6xl w-full mx-auto">
-          {tab === "overview" && (
-            <OverviewTab
-              onNavigate={setTab}
-              properties={properties}
-              campaigns={campaigns}
-              documents={documents}
-              salesKpis={salesData?.kpis || null}
-              settingsData={settingsData}
-            />
-          )}
+      {isHome ? (
+        <main className="flex-1 w-full">
+          <OverviewTab
+            onNavigate={setTab}
+            properties={properties}
+            campaigns={campaigns}
+            documents={documents}
+            salesKpis={salesData?.kpis || null}
+            salesMonthly={salesData?.monthly || []}
+            settingsData={settingsData}
+          />
+        </main>
+      ) : (
+        <main className="flex-1 mx-auto max-w-6xl w-full px-4 sm:px-6 lg:px-8 py-6 sm:py-8 min-w-0">
           {tab === "studio" && (
             <ContentStudioTab
               properties={properties}
+              campaigns={campaigns}
+              settingsData={settingsData}
+              onRefresh={loadAll}
+            />
+          )}
+          {tab === "ig_live" && (
+            <LiveInstagramTab
               campaigns={campaigns}
               settingsData={settingsData}
               onRefresh={loadAll}
@@ -310,11 +364,12 @@ export default function HomePage() {
               onRefresh={loadAll}
             />
           )}
-          {tab === "predict" && <PredictSalesTab />}
+          {tab === "predict" && <PredictSalesTab onNavigate={setTab} />}
           {tab === "chat" && (
             <ChatbotDocsTab
               documents={documents}
               messages={messages}
+              companyName={companyDisplayName}
               onRefresh={loadAll}
             />
           )}
@@ -326,7 +381,7 @@ export default function HomePage() {
             />
           )}
         </main>
-      </div>
+      )}
     </div>
   );
 }

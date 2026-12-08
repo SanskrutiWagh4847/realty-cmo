@@ -25,18 +25,17 @@ export async function GET(
     return NextResponse.json({ error: "Unsupported media type" }, { status: 400 });
   }
 
-  let asset = readMediaAsset(safeName);
+  let asset = await readMediaAsset(safeName);
 
-  // Self-healing fallback: if a campaign's generated file was lost on container restart,
-  // re-render it on demand from the campaign record in SQLite.
   if (!asset && (ext === ".jpg" || ext === ".mp4")) {
-    const db = getDb();
-    const camp = db
-      .prepare("SELECT * FROM campaigns WHERE media_url LIKE ? OR video_url LIKE ? LIMIT 1")
-      .get(`%${safeName}`, `%${safeName}`) as CampaignRecord | undefined;
+    const db = await getDb();
+    const camp = await db.queryOne<CampaignRecord>(
+      "SELECT * FROM campaigns WHERE media_url LIKE ? OR video_url LIKE ? LIMIT 1",
+      [`%${safeName}`, `%${safeName}`]
+    );
 
     if (camp) {
-      const settings = getSettings(camp.user_id || 1);
+      const settings = await getSettings(camp.user_id || 1);
       const idSlug = path.basename(safeName, ext);
       await renderCampaignMedia({
         idSlug,
@@ -54,7 +53,7 @@ export async function GET(
         aspectRatio: camp.aspect_ratio || "1:1",
         scenes: parseScenesSafe(camp.scenes_json),
       });
-      asset = readMediaAsset(safeName);
+      asset = await readMediaAsset(safeName);
     }
   }
 

@@ -1,4 +1,4 @@
-import type { SaleRecord } from "./db";
+import type { CampaignRecord, SaleRecord } from "./db";
 
 export interface MonthlyAggregate {
   month: string;
@@ -12,6 +12,48 @@ export interface MonthlyAggregate {
   siteVisits: number;
   igReach: number;
   igPostsCount: number;
+  trackedPostReach?: number;
+  trackedPostLikes?: number;
+  trackedPostComments?: number;
+  trackedCampaignsCount?: number;
+}
+
+export interface TrackedPostSummary {
+  id: number;
+  propertyTitle: string;
+  propertyType: "flat" | "plot";
+  contentType: "post" | "reel";
+  publishMode: "live" | "sandbox" | null;
+  month: string;
+  reach: number;
+  likes: number;
+  comments: number;
+  mediaUrl: string;
+  igPermalink: string | null;
+}
+
+export interface LivePostInsightsSummary {
+  totalPublished: number;
+  livePostsCount: number;
+  sandboxPostsCount: number;
+  totalTrackedReach: number;
+  totalTrackedLikes: number;
+  totalTrackedComments: number;
+  engagementRatePct: number | null;
+  avgReachPerPost: number;
+  latestTrackedMonth: string | null;
+  latestMonthTrackedReach: number;
+  estimatedIncrementalUnits: number | null;
+  insightsNotice: string;
+  trackedMonthly: Array<{
+    month: string;
+    postsCount: number;
+    reelsCount: number;
+    reach: number;
+    likes: number;
+    comments: number;
+  }>;
+  topTrackedPosts: TrackedPostSummary[];
 }
 
 export interface ForecastPoint {
@@ -26,21 +68,30 @@ export interface ForecastPoint {
 }
 
 export interface SalesForecastSummary {
+  hasEnoughData: boolean;
+  dataStatus: "ok" | "limited" | "empty";
+  dataWarning: string | null;
+  monthsCount: number;
+  recordsCount: number;
   history: MonthlyAggregate[];
   forecast: ForecastPoint[];
   nextQuarterUnits: number;
   nextQuarterRevenueLakhs: number;
-  flatGrowthPct: number;
-  plotGrowthPct: number;
-  reachCorrelationR: number;
-  unitsPer10kReach: number;
+  flatGrowthPct: number | null;
+  plotGrowthPct: number | null;
+  reachCorrelationR: number | null;
+  rSquared: number | null;
+  maeUnits: number | null;
+  unitsPer10kReach: number | null;
   avgMonthlyReach: number;
+  lastMonthReach: number;
   plannedMonthlyReach: number;
-  reachToEnquiryPct: number;
-  enquiryToVisitPct: number;
-  visitToBookingPct: number;
+  reachToEnquiryPct: number | null;
+  enquiryToVisitPct: number | null;
+  visitToBookingPct: number | null;
   modelBasis: string;
   recommendedMix: string;
+  postInsights: LivePostInsightsSummary;
 }
 
 function addMonths(ym: string, offset: number): string {
@@ -53,9 +104,9 @@ function addMonths(ym: string, offset: number): string {
   return `${outY}-${outM}`;
 }
 
-function pearsonCorrelation(xs: number[], ys: number[]): number {
+function pearsonCorrelation(xs: number[], ys: number[]): number | null {
   const n = xs.length;
-  if (n < 2) return 0;
+  if (n < 2) return null;
   const meanX = xs.reduce((a, b) => a + b, 0) / n;
   const meanY = ys.reduce((a, b) => a + b, 0) / n;
   let num = 0;
@@ -69,29 +120,21 @@ function pearsonCorrelation(xs: number[], ys: number[]): number {
     denY += dy * dy;
   }
   const den = Math.sqrt(denX * denY);
-  return den === 0 ? 0 : Math.round((num / den) * 100) / 100;
+  return den === 0 ? null : Math.round((num / den) * 100) / 100;
 }
 
 /**
- * Solves 3x3 OLS multivariate linear regression:
+ * Solves 3x3 OLS multivariate linear regression strictly from >= 3 historical months:
  *   y = b0 + b1 * monthIdx + b2 * (igReach / 10000)
- * with tiny ridge stabilization on the diagonal if data is sparse.
  */
 function fitMultivariateUnitsModel(history: MonthlyAggregate[]): {
   b0: number;
   b1Time: number;
   b2ReachPer10k: number;
+  rSquared: number | null;
+  maeUnits: number | null;
 } {
   const n = history.length;
-  if (n === 0) return { b0: 8, b1Time: 0.5, b2ReachPer10k: 0.9 };
-  if (n < 3) {
-    const avgY = history.reduce((a, h) => a + h.totalUnits, 0) / n;
-    const avgR = history.reduce((a, h) => a + h.igReach / 10000, 0) / n;
-    const slopeR = avgR > 0 ? (avgY * 0.65) / avgR : 0.8;
-    return { b0: avgY * 0.35, b1Time: 0.3, b2ReachPer10k: slopeR };
-  }
-
-  // Build normal equations (X^T X) * beta = X^T y
   const A = [
     [0, 0, 0],
     [0, 0, 0],
@@ -113,11 +156,10 @@ function fitMultivariateUnitsModel(history: MonthlyAggregate[]): {
     }
   }
 
-  // Tiny ridge penalty on slope terms to prevent singularity if reach & time are collinear
-  A[1][1] += 0.25;
-  A[2][2] += 0.25;
+  // Tiny ridge stabilization only to avoid singular matrix when predictors are collinear
+  A[1][1] += 0.05;
+  A[2][2] += 0.05;
 
-  // Gaussian elimination for 3x3
   const M = A.map((row, idx) => [...row, B[idx]]);
   for (let col = 0; col < 3; col++) {
     let pivot = col;
@@ -137,9 +179,25 @@ function fitMultivariateUnitsModel(history: MonthlyAggregate[]): {
   }
 
   const b0 = M[0][3];
-  const b1Time = Math.max(0, M[1][3]);
-  const b2ReachPer10k = Math.max(0.25, M[2][3]);
-  return { b0, b1Time, b2ReachPer10k };
+  const b1Time = M[1][3];
+  const b2ReachPer10k = M[2][3];
+
+  // Compute real in-sample R^2 and Mean Absolute Error
+  const meanY = history.reduce((a, h) => a + h.totalUnits, 0) / n;
+  let ssRes = 0;
+  let ssTot = 0;
+  let absErrSum = 0;
+  for (let i = 0; i < n; i++) {
+    const pred = Math.max(0, b0 + b1Time * i + b2ReachPer10k * (history[i].igReach / 10000));
+    const err = history[i].totalUnits - pred;
+    ssRes += err * err;
+    ssTot += (history[i].totalUnits - meanY) ** 2;
+    absErrSum += Math.abs(err);
+  }
+  const rSquared = ssTot > 0 ? Math.max(0, Math.round((1 - ssRes / ssTot) * 100) / 100) : null;
+  const maeUnits = Math.round((absErrSum / n) * 100) / 100;
+
+  return { b0, b1Time, b2ReachPer10k, rSquared, maeUnits };
 }
 
 export function aggregateMonthlySales(sales: SaleRecord[]): MonthlyAggregate[] {
@@ -159,45 +217,244 @@ export function aggregateMonthlySales(sales: SaleRecord[]): MonthlyAggregate[] {
       igPostsCount: 0,
     };
     if (s.property_type === "flat") {
-      existing.flatUnits += s.units_sold;
-      existing.flatRevenueLakhs += s.revenue_lakhs;
+      existing.flatUnits += Number(s.units_sold);
+      existing.flatRevenueLakhs += Number(s.revenue_lakhs);
     } else {
-      existing.plotUnits += s.units_sold;
-      existing.plotRevenueLakhs += s.revenue_lakhs;
+      existing.plotUnits += Number(s.units_sold);
+      existing.plotRevenueLakhs += Number(s.revenue_lakhs);
     }
-    existing.totalUnits += s.units_sold;
-    existing.totalRevenueLakhs += s.revenue_lakhs;
-    existing.enquiries += s.enquiries;
-    existing.siteVisits += s.site_visits;
-    existing.igReach += s.ig_reach || 0;
-    existing.igPostsCount += s.ig_posts_count || 0;
+    existing.totalUnits += Number(s.units_sold);
+    existing.totalRevenueLakhs += Number(s.revenue_lakhs);
+    existing.enquiries += Number(s.enquiries);
+    existing.siteVisits += Number(s.site_visits);
+    existing.igReach += Number(s.ig_reach || 0);
+    existing.igPostsCount += Number(s.ig_posts_count || 0);
     byMonth.set(s.month, existing);
   }
   return Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
 }
 
+export function aggregateCampaignInsights(campaigns: CampaignRecord[]) {
+  const published = campaigns.filter(
+    (c) => c.status === "published" || Number(c.ig_reach || 0) > 0 || Number(c.ig_likes || 0) > 0
+  );
+
+  const byMonth = new Map<
+    string,
+    { month: string; postsCount: number; reelsCount: number; reach: number; likes: number; comments: number }
+  >();
+
+  let livePostsCount = 0;
+  let sandboxPostsCount = 0;
+  let totalTrackedReach = 0;
+  let totalTrackedLikes = 0;
+  let totalTrackedComments = 0;
+
+  const topTrackedPosts: TrackedPostSummary[] = [];
+
+  for (const c of published) {
+    const ymRaw = (c.published_at || c.created_at || "").slice(0, 7);
+    const month = /^\d{4}-\d{2}$/.test(ymRaw) ? ymRaw : "2026-12";
+    const reach = Number(c.ig_reach || 0);
+    const likes = Number(c.ig_likes || 0);
+    const comments = Number(c.ig_comments || 0);
+
+    if (c.publish_mode === "live") livePostsCount++;
+    else if (c.status === "published") sandboxPostsCount++;
+
+    totalTrackedReach += reach;
+    totalTrackedLikes += likes;
+    totalTrackedComments += comments;
+
+    const bucket = byMonth.get(month) || {
+      month,
+      postsCount: 0,
+      reelsCount: 0,
+      reach: 0,
+      likes: 0,
+      comments: 0,
+    };
+    if (c.content_type === "reel") bucket.reelsCount++;
+    else bucket.postsCount++;
+    bucket.reach += reach;
+    bucket.likes += likes;
+    bucket.comments += comments;
+    byMonth.set(month, bucket);
+
+    topTrackedPosts.push({
+      id: c.id,
+      propertyTitle: c.property_title,
+      propertyType: c.property_type,
+      contentType: c.content_type,
+      publishMode: c.publish_mode,
+      month,
+      reach,
+      likes,
+      comments,
+      mediaUrl: c.media_url,
+      igPermalink: c.ig_permalink,
+    });
+  }
+
+  topTrackedPosts.sort((a, b) => b.reach + b.likes * 10 - (a.reach + a.likes * 10) || b.id - a.id);
+
+  const trackedMonthly = Array.from(byMonth.values()).sort((a, b) => a.month.localeCompare(b.month));
+  const latest = trackedMonthly.length > 0 ? trackedMonthly[trackedMonthly.length - 1] : null;
+  const totalPublished = published.length;
+  const engagementRatePct =
+    totalTrackedReach > 0
+      ? Math.round(((totalTrackedLikes + totalTrackedComments) / totalTrackedReach) * 1000) / 10
+      : null;
+  const avgReachPerPost = totalPublished > 0 ? Math.round(totalTrackedReach / totalPublished) : 0;
+
+  let insightsNotice = "";
+  if (totalPublished === 0) {
+    insightsNotice =
+      "No posts or reels have been published from Content Studio yet. Publish campaigns to track live IG insights inside Sales Prediction.";
+  } else if (livePostsCount === 0) {
+    insightsNotice = `${totalPublished} campaign(s) published in Sandbox Mode. Live Meta Graph API reach is 0 until live Instagram posts are synced.`;
+  } else if (totalTrackedReach === 0 && (totalTrackedLikes > 0 || totalTrackedComments > 0)) {
+    insightsNotice = `Tracking ${totalTrackedLikes} like(s) and ${totalTrackedComments} comment(s) across ${livePostsCount} live Instagram post(s). Reach/Views require the "instagram_manage_insights" permission on your Meta token.`;
+  } else if (totalTrackedReach === 0) {
+    insightsNotice = `${livePostsCount} live Instagram post(s) detected, but Reach is currently 0. Click "Sync Live Post Insights" to pull Meta metrics.`;
+  } else {
+    insightsNotice = `Actively tracking ${livePostsCount} live Instagram post(s) with ${totalTrackedReach.toLocaleString()} reach, ${totalTrackedLikes} likes, and ${totalTrackedComments} comments.`;
+  }
+
+  return {
+    byMonth,
+    summary: {
+      totalPublished,
+      livePostsCount,
+      sandboxPostsCount,
+      totalTrackedReach,
+      totalTrackedLikes,
+      totalTrackedComments,
+      engagementRatePct,
+      avgReachPerPost,
+      latestTrackedMonth: latest?.month || null,
+      latestMonthTrackedReach: latest?.reach || 0,
+      estimatedIncrementalUnits: null,
+      insightsNotice,
+      trackedMonthly,
+      topTrackedPosts: topTrackedPosts.slice(0, 25),
+    } satisfies LivePostInsightsSummary,
+  };
+}
+
 export function computeSalesForecast(
   sales: SaleRecord[],
   horizonMonths = 3,
-  plannedMonthlyReachOverride?: number
+  plannedMonthlyReachOverride?: number,
+  campaigns: CampaignRecord[] = []
 ): SalesForecastSummary {
-  const history = aggregateMonthlySales(sales);
-  const lastMonth = history.length > 0 ? history[history.length - 1].month : "2026-11";
+  const { byMonth: campByMonth, summary: postInsights } = aggregateCampaignInsights(campaigns);
+  const history = aggregateMonthlySales(sales).map((h) => {
+    const tracked = campByMonth.get(h.month);
+    const trackedReach = tracked?.reach || 0;
+    return {
+      ...h,
+      igReach: Math.max(h.igReach, trackedReach > 0 ? h.igReach + trackedReach : h.igReach),
+      igPostsCount: h.igPostsCount + (tracked ? tracked.postsCount + tracked.reelsCount : 0),
+      trackedPostReach: trackedReach,
+      trackedPostLikes: tracked?.likes || 0,
+      trackedPostComments: tracked?.comments || 0,
+      trackedCampaignsCount: tracked ? tracked.postsCount + tracked.reelsCount : 0,
+    };
+  });
+  const monthsCount = history.length;
 
   const totalReach = history.reduce((a, h) => a + h.igReach, 0);
   const totalEnq = history.reduce((a, h) => a + h.enquiries, 0);
   const totalVisits = history.reduce((a, h) => a + h.siteVisits, 0);
   const totalUnitsAll = history.reduce((a, h) => a + h.totalUnits, 0);
 
-  const avgMonthlyReach = history.length > 0 ? Math.round(totalReach / history.length) : 80000;
-  const lastMonthReach =
-    history.length > 0 ? history[history.length - 1].igReach : avgMonthlyReach;
+  const avgMonthlyReach = monthsCount > 0 ? Math.round(totalReach / monthsCount) : 0;
+  const lastMonthReach = monthsCount > 0 ? history[monthsCount - 1].igReach : 0;
+  const liveBaselineReach =
+    postInsights.latestMonthTrackedReach > 0
+      ? Math.max(lastMonthReach, postInsights.latestMonthTrackedReach)
+      : lastMonthReach;
   const plannedMonthlyReach =
     plannedMonthlyReachOverride && plannedMonthlyReachOverride > 0
       ? plannedMonthlyReachOverride
-      : lastMonthReach;
+      : liveBaselineReach;
 
-  const { b0, b1Time, b2ReachPer10k } = fitMultivariateUnitsModel(history);
+  const reachToEnquiryPct =
+    totalReach > 0 ? Math.round((totalEnq / totalReach) * 10000) / 100 : null;
+  const enquiryToVisitPct =
+    totalEnq > 0 ? Math.round((totalVisits / totalEnq) * 1000) / 10 : null;
+  const visitToBookingPct =
+    totalVisits > 0 ? Math.round((totalUnitsAll / totalVisits) * 1000) / 10 : null;
+
+  // Never fabricate forecasts when real historical records are empty or < 3 months
+  if (monthsCount === 0) {
+    return {
+      hasEnoughData: false,
+      dataStatus: "empty",
+      dataWarning:
+        "No historical sales records found in the database. Log real monthly bookings in Sales Analysis to generate a forecast.",
+      monthsCount: 0,
+      recordsCount: sales.length,
+      history: [],
+      forecast: [],
+      nextQuarterUnits: 0,
+      nextQuarterRevenueLakhs: 0,
+      flatGrowthPct: null,
+      plotGrowthPct: null,
+      reachCorrelationR: null,
+      rSquared: null,
+      maeUnits: null,
+      unitsPer10kReach: null,
+      avgMonthlyReach: 0,
+      lastMonthReach: 0,
+      plannedMonthlyReach: 0,
+      reachToEnquiryPct: null,
+      enquiryToVisitPct: null,
+      visitToBookingPct: null,
+      modelBasis:
+        "Waiting for historical sales records in the database. No synthetic or placeholder forecast is generated.",
+      recommendedMix:
+        "Log at least 3 months of Flat & Plot sales in Sales Analysis to unlock data-driven channel recommendations.",
+      postInsights,
+    };
+  }
+
+  if (monthsCount < 3) {
+    return {
+      hasEnoughData: false,
+      dataStatus: "limited",
+      dataWarning: `Insufficient historical data for regression: found ${monthsCount} month(s) (${sales.length} record(s)). At least 3 distinct months of sales data are required for a reliable trend forecast.`,
+      monthsCount,
+      recordsCount: sales.length,
+      history,
+      forecast: [],
+      nextQuarterUnits: 0,
+      nextQuarterRevenueLakhs: 0,
+      flatGrowthPct: null,
+      plotGrowthPct: null,
+      reachCorrelationR: pearsonCorrelation(
+        history.map((h) => h.igReach),
+        history.map((h) => h.totalUnits)
+      ),
+      rSquared: null,
+      maeUnits: null,
+      unitsPer10kReach: null,
+      avgMonthlyReach,
+      lastMonthReach,
+      plannedMonthlyReach,
+      reachToEnquiryPct,
+      enquiryToVisitPct,
+      visitToBookingPct,
+      modelBasis: `Found ${monthsCount} historical month(s) (${totalUnitsAll} units sold). Add ${3 - monthsCount} more month(s) in Sales Analysis to compute a valid regression forecast.`,
+      recommendedMix:
+        "Continue logging monthly Flat & Plot sales and Instagram reach to unlock predictive mix recommendations.",
+      postInsights,
+    };
+  }
+
+  const lastMonth = history[monthsCount - 1].month;
+  const { b0, b1Time, b2ReachPer10k, rSquared, maeUnits } = fitMultivariateUnitsModel(history);
   const reachCorrelationR = pearsonCorrelation(
     history.map((h) => h.igReach),
     history.map((h) => h.totalUnits)
@@ -205,24 +462,26 @@ export function computeSalesForecast(
 
   const totalFlatUnits = history.reduce((a, h) => a + h.flatUnits, 0);
   const totalPlotUnits = history.reduce((a, h) => a + h.plotUnits, 0);
-  const flatShare = totalUnitsAll > 0 ? totalFlatUnits / totalUnitsAll : 0.55;
+  const flatShare = totalUnitsAll > 0 ? totalFlatUnits / totalUnitsAll : 0;
 
   const avgFlatPrice =
-    history.reduce((a, h) => a + h.flatRevenueLakhs, 0) / Math.max(1, totalFlatUnits);
+    totalFlatUnits > 0
+      ? history.reduce((a, h) => a + h.flatRevenueLakhs, 0) / totalFlatUnits
+      : 0;
   const avgPlotPrice =
-    history.reduce((a, h) => a + h.plotRevenueLakhs, 0) / Math.max(1, totalPlotUnits);
+    totalPlotUnits > 0
+      ? history.reduce((a, h) => a + h.plotRevenueLakhs, 0) / totalPlotUnits
+      : 0;
 
   const forecast: ForecastPoint[] = [];
-  const n = history.length;
+  const marginPct = maeUnits !== null && totalUnitsAll > 0
+    ? Math.min(0.25, Math.max(0.08, (maeUnits * monthsCount) / totalUnitsAll))
+    : 0.12;
 
   for (let i = 1; i <= horizonMonths; i++) {
-    const idx = n - 1 + i;
-    // Slight organic compound growth if user plans higher reach
+    const idx = monthsCount - 1 + i;
     const stepReach = Math.round(plannedMonthlyReach * (1 + (i - 1) * 0.03));
-    const rawUnits = Math.max(
-      2,
-      b0 + b1Time * idx + b2ReachPer10k * (stepReach / 10000)
-    );
+    const rawUnits = Math.max(0, b0 + b1Time * idx + b2ReachPer10k * (stepReach / 10000));
     const predictedUnits = Math.round(rawUnits * 10) / 10;
     const predictedFlats = Math.round(predictedUnits * flatShare * 10) / 10;
     const predictedPlots = Math.round((predictedUnits - predictedFlats) * 10) / 10;
@@ -237,43 +496,45 @@ export function computeSalesForecast(
       predictedUnits,
       assumedIgReach: stepReach,
       predictedRevenueLakhs,
-      lowRevenueLakhs: Math.round(predictedRevenueLakhs * 0.88),
-      highRevenueLakhs: Math.round(predictedRevenueLakhs * 1.14),
+      lowRevenueLakhs: Math.round(predictedRevenueLakhs * (1 - marginPct)),
+      highRevenueLakhs: Math.round(predictedRevenueLakhs * (1 + marginPct)),
     });
   }
 
   const nextQuarterUnits = Math.round(
-    forecast.slice(0, 3).reduce((acc, f) => acc + f.predictedUnits, 0)
-  );
+    forecast.slice(0, 3).reduce((acc, f) => acc + f.predictedUnits, 0) * 10
+  ) / 10;
   const nextQuarterRevenueLakhs = forecast
     .slice(0, 3)
     .reduce((acc, f) => acc + f.predictedRevenueLakhs, 0);
 
-  const firstFlat = history[0]?.flatUnits || 1;
-  const lastFlat = history[history.length - 1]?.flatUnits || firstFlat;
-  const flatGrowthPct = Math.round(((lastFlat - firstFlat) / firstFlat) * 100);
+  const firstFlat = history[0].flatUnits;
+  const lastFlat = history[monthsCount - 1].flatUnits;
+  const flatGrowthPct = firstFlat > 0 ? Math.round(((lastFlat - firstFlat) / firstFlat) * 100) : null;
 
-  const firstPlot = history[0]?.plotUnits || 1;
-  const lastPlot = history[history.length - 1]?.plotUnits || firstPlot;
-  const plotGrowthPct = Math.round(((lastPlot - firstPlot) / firstPlot) * 100);
-
-  const reachToEnquiryPct =
-    totalReach > 0 ? Math.round((totalEnq / totalReach) * 10000) / 100 : 0.18;
-  const enquiryToVisitPct =
-    totalEnq > 0 ? Math.round((totalVisits / totalEnq) * 1000) / 10 : 30;
-  const visitToBookingPct =
-    totalVisits > 0 ? Math.round((totalUnitsAll / totalVisits) * 1000) / 10 : 21;
+  const firstPlot = history[0].plotUnits;
+  const lastPlot = history[monthsCount - 1].plotUnits;
+  const plotGrowthPct = firstPlot > 0 ? Math.round(((lastPlot - firstPlot) / firstPlot) * 100) : null;
 
   const unitsPer10kReach = Math.round(b2ReachPer10k * 100) / 100;
+  const estimatedIncrementalUnits =
+    postInsights.totalTrackedReach > 0 && unitsPer10kReach > 0
+      ? Math.round((postInsights.totalTrackedReach / 10000) * unitsPer10kReach * 10) / 10
+      : null;
 
-  const modelBasis = `Multivariate OLS regression trained on your ${history.length} months of historical sales + Instagram Post/Reel reach (r = ${reachCorrelationR}). Every +10,000 IG reach yields ~${unitsPer10kReach} additional unit bookings through your ${reachToEnquiryPct}% reach-to-enquiry and ${visitToBookingPct}% visit-to-booking funnel.`;
+  const modelBasis = `Multivariate OLS regression fitted on ${monthsCount} real historical months (${sales.length} sales entries, ${history[0].month} to ${lastMonth}) + ${postInsights.totalPublished} tracked UI campaign(s) (${postInsights.totalTrackedReach.toLocaleString()} live IG reach). Fit R²=${rSquared ?? "N/A"}, MAE=±${maeUnits ?? "N/A"} units/mo, IG Reach correlation r=${reachCorrelationR ?? "N/A"}.`;
 
   const recommendedMix =
-    plotGrowthPct >= flatGrowthPct
-      ? "Allocate 55% of Instagram Reels to Plots (faster enquiry growth) & 45% to Flats (higher ticket revenue)."
-      : "Allocate 60% of Instagram Reels to Flats (stronger revenue momentum) & 40% to Weekend Plot Site Visits.";
+    (plotGrowthPct ?? 0) >= (flatGrowthPct ?? 0)
+      ? `Plot unit momentum (+${plotGrowthPct ?? 0}%) outpaces Flats (+${flatGrowthPct ?? 0}%). Prioritize 55% Reels for Plots & 45% for high-ticket Flats.`
+      : `Flat unit momentum (+${flatGrowthPct ?? 0}%) leads Plots (+${plotGrowthPct ?? 0}%). Prioritize 60% Reels for Flats & 40% for weekend Plot tours.`;
 
   return {
+    hasEnoughData: true,
+    dataStatus: "ok",
+    dataWarning: null,
+    monthsCount,
+    recordsCount: sales.length,
     history,
     forecast,
     nextQuarterUnits,
@@ -281,13 +542,20 @@ export function computeSalesForecast(
     flatGrowthPct,
     plotGrowthPct,
     reachCorrelationR,
+    rSquared,
+    maeUnits,
     unitsPer10kReach,
     avgMonthlyReach,
+    lastMonthReach,
     plannedMonthlyReach,
     reachToEnquiryPct,
     enquiryToVisitPct,
     visitToBookingPct,
     modelBasis,
     recommendedMix,
+    postInsights: {
+      ...postInsights,
+      estimatedIncrementalUnits,
+    },
   };
 }

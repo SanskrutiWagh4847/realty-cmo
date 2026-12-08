@@ -11,16 +11,14 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Email and password are required." }, { status: 400 });
   }
 
-  const db = getDb();
-  const user = db.prepare("SELECT * FROM users WHERE email = ?").get(email) as
-    | UserRecord
-    | undefined;
+  const db = await getDb();
+  const user = await db.queryOne<UserRecord>("SELECT * FROM users WHERE email = ?", [email]);
 
   if (!user || !verifyPassword(password, user.password_hash)) {
     return NextResponse.json({ error: "Invalid email or password." }, { status: 401 });
   }
 
-  const token = createSessionToken(user.id);
+  const token = await createSessionToken(user.id);
   const response = NextResponse.json({
     user: {
       id: user.id,

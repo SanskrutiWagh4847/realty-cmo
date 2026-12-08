@@ -1,7 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2, Database, KeyRound, Plus, Trash2 } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  Building2,
+  Camera,
+  CheckCircle2,
+  Database,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
 import type { PropertyItem, SettingsData } from "@/types/cmo";
 
 interface SetupTabProps {
@@ -11,18 +19,19 @@ interface SetupTabProps {
 }
 
 export function SetupTab({ properties, settingsData, onRefresh }: SetupTabProps) {
-  const [bizName, setBizName] = useState(settingsData?.settings.business_name || "");
-  const [city, setCity] = useState(settingsData?.settings.city || "");
-  const [igHandle, setIgHandle] = useState(settingsData?.settings.instagram_handle || "");
-  const [whatsapp, setWhatsapp] = useState(settingsData?.settings.whatsapp_number || "");
+  const [bizName, setBizName] = useState(
+    settingsData?.settings.business_name || "Vivek Enterprises"
+  );
+  const [city, setCity] = useState(settingsData?.settings.city || "Pune");
+  const [igHandle, setIgHandle] = useState(
+    settingsData?.settings.instagram_handle || "@vivek_enterprises28"
+  );
+  const [targetAudience, setTargetAudience] = useState(
+    settingsData?.settings.target_audience ||
+      "First-time flat buyers, IT professionals & weekend plot investors"
+  );
   const [savedMsg, setSavedMsg] = useState("");
-
-  // Local API Key & Meta Connection inputs (saved directly into local .env.local)
-  const [geminiApiKey, setGeminiApiKey] = useState("");
-  const [metaIgUserId, setMetaIgUserId] = useState("");
-  const [metaAccessToken, setMetaAccessToken] = useState("");
-  const [publicBaseUrl, setPublicBaseUrl] = useState("");
-  const [keySavedMsg, setKeySavedMsg] = useState("");
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const [title, setTitle] = useState("");
   const [pType, setPType] = useState<"flat" | "plot">("flat");
@@ -30,260 +39,248 @@ export function SetupTab({ properties, settingsData, onRefresh }: SetupTabProps)
   const [area, setArea] = useState("1200");
   const [price, setPrice] = useState("65");
   const [highlights, setHighlights] = useState("");
+  const [addingProp, setAddingProp] = useState(false);
+
+  useEffect(() => {
+    if (!settingsData?.settings) return;
+    setBizName(settingsData.settings.business_name || "Vivek Enterprises");
+    setCity(settingsData.settings.city || "Pune");
+    setIgHandle(settingsData.settings.instagram_handle || "@vivek_enterprises28");
+    setTargetAudience(settingsData.settings.target_audience || "");
+  }, [settingsData]);
 
   async function saveProfile(e: React.FormEvent) {
     e.preventDefault();
-    await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        business_name: bizName,
-        city,
-        instagram_handle: igHandle,
-        whatsapp_number: whatsapp,
-      }),
-    });
-    setSavedMsg("Business profile saved.");
-    onRefresh();
-  }
-
-  async function saveApiKeys(e: React.FormEvent) {
-    e.preventDefault();
-    setKeySavedMsg("");
-    const payload: Record<string, unknown> = {};
-    if (geminiApiKey.trim()) payload.geminiApiKey = geminiApiKey.trim();
-    if (metaIgUserId.trim()) payload.metaIgUserId = metaIgUserId.trim();
-    if (metaAccessToken.trim()) payload.metaAccessToken = metaAccessToken.trim();
-    if (publicBaseUrl.trim()) payload.publicBaseUrl = publicBaseUrl.trim();
-    if (metaIgUserId.trim() && metaAccessToken.trim()) {
-      payload.instagramDemoMode = false;
+    setSavingProfile(true);
+    setSavedMsg("");
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify({
+          business_name: bizName,
+          city,
+          instagram_handle: igHandle,
+          target_audience: targetAudience,
+        }),
+      });
+      if (res.ok) {
+        setSavedMsg("Profile updated!");
+        onRefresh();
+      }
+    } finally {
+      setSavingProfile(false);
     }
-
-    await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    setGeminiApiKey("");
-    setMetaAccessToken("");
-    setKeySavedMsg("Saved securely to local .env.local and activated immediately!");
-    onRefresh();
   }
 
   async function addProperty(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim() || !location.trim()) return;
-    await fetch("/api/properties", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title,
-        property_type: pType,
-        location,
-        area_sqft: Number(area),
-        price_lakhs: Number(price),
-        highlights,
-      }),
-    });
-    setTitle("");
-    setLocation("");
-    setHighlights("");
-    onRefresh();
+    setAddingProp(true);
+    try {
+      await fetch("/api/properties", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
+        body: JSON.stringify({
+          title,
+          property_type: pType,
+          location,
+          area_sqft: Number(area),
+          price_lakhs: Number(price),
+          highlights,
+        }),
+      });
+      setTitle("");
+      setLocation("");
+      setHighlights("");
+      onRefresh();
+    } finally {
+      setAddingProp(false);
+    }
   }
 
   async function deleteProperty(id: number) {
-    await fetch(`/api/properties?id=${id}`, { method: "DELETE" });
+    await fetch(`/api/properties?id=${id}`, {
+      method: "DELETE",
+      headers: { "ngrok-skip-browser-warning": "true" },
+    });
     onRefresh();
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-bold text-slate-900">Setup, API Keys & Inventory</h1>
-        <p className="text-sm text-slate-500">
-          Connect your Gemini API Key & Meta Instagram credentials locally, and manage your Flats & Plots catalog.
-        </p>
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            Company &amp; Properties
+          </h1>
+          <p className="text-sm text-slate-500">
+            Update Vivek Enterprises details and manage your Flats &amp; Plots listings.
+          </p>
+        </div>
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 shrink-0">
+          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+          Workspace Ready
+        </span>
       </div>
 
-      {/* Live Integration Status */}
+      {/* Clear Status Cards */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <div className="rounded-xl border border-emerald-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <Database className="h-4 w-4 text-emerald-600" /> Database Support
+        <div className="card-modern p-5 min-w-0">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#f3f1ea] text-[#5c4f24]">
+              <Database className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-zinc-500">Data Storage</p>
+              <p className="text-sm font-bold text-zinc-900 truncate">Cloud Synced</p>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-emerald-700 font-semibold inline-flex items-center gap-1">
-            <CheckCircle2 className="h-3.5 w-3.5" /> {settingsData?.integrations.database || "SQLite Active"}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Active locally. For cloud deployment (Vercel/Render), connect PostgreSQL (Neon/Supabase).
+          <p className="mt-2.5 text-xs text-zinc-500 leading-relaxed">
+            Saves all properties, sales history, posts, and uploaded PDFs safely.
           </p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <KeyRound className="h-4 w-4 text-emerald-600" /> Gemini API Key
+        <div className="card-modern p-5 min-w-0">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#edf7f1] text-[#1f6e43]">
+              <Sparkles className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-zinc-500">AI Assistant</p>
+              <p className="text-sm font-bold text-zinc-900 truncate">
+                {settingsData?.integrations.geminiConfigured ? "Active & Ready" : "Standard Mode"}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-xs font-semibold text-emerald-700">
-            {settingsData?.integrations.geminiConfigured
-              ? `Connected (${settingsData.integrations.geminiKeyMasked || "Active"})`
-              : "Not Set — Local Template Mode"}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            Paste your key below (never share secret keys in chat).
+          <p className="mt-2.5 text-xs text-zinc-500 leading-relaxed">
+            Writes marketing plans, summarizes uploaded PDFs, and answers buyer questions.
           </p>
         </div>
 
-        <div className="rounded-xl border border-emerald-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-            <KeyRound className="h-4 w-4 text-teal-600" /> Meta Developer / IG Upload
+        <div className="card-modern p-5 min-w-0">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#1f2022] text-white">
+              <Camera className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-zinc-500">Instagram Account</p>
+              <p
+                className={`text-sm font-bold truncate ${
+                  settingsData?.integrations.meta.configured
+                    ? "text-[#1f6e43]"
+                    : "text-amber-700"
+                }`}
+              >
+                {settingsData?.integrations.meta.configured
+                  ? `Connected (${igHandle})`
+                  : "Preview Mode"}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-xs font-semibold text-slate-700">
+          <p className="mt-2.5 text-xs text-zinc-500 leading-relaxed">
             {settingsData?.integrations.meta.configured
-              ? "Live Instagram Graph API Active"
-              : "Sandbox Mode Active"}
-          </p>
-          <p className="mt-1 text-xs text-slate-500">
-            {settingsData?.integrations.meta.reason || "Ready for automatic posting."}
+              ? "Ready to publish posts & reels and track live insights."
+              : "Open via your ngrok HTTPS link to publish live from your PC."}
           </p>
         </div>
       </div>
 
-      {/* Secure Local API Key Configuration */}
-      <form onSubmit={saveApiKeys} className="rounded-2xl border border-emerald-200 bg-white p-5 space-y-4">
+      {/* Business Profile (No phone/WhatsApp number) */}
+      <form onSubmit={saveProfile} className="card-modern p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold text-slate-900">
-              Connect Gemini API & Meta Instagram Credentials (Saved Locally)
-            </h2>
-            <p className="text-xs text-slate-500">
-              Writes directly to your local <code>.env.local</code> file on your PC.
-            </p>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#f3f1ea] text-[#5c4f24]">
+              <Building2 className="h-4 w-4" />
+            </div>
+            <h2 className="text-base font-bold text-zinc-900">Vivek Enterprises Profile</h2>
           </div>
-          {keySavedMsg && (
-            <span className="text-xs font-semibold text-emerald-700">{keySavedMsg}</span>
+          {savedMsg && (
+            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-3 py-0.5 text-xs font-semibold text-emerald-700">
+              {savedMsg}
+            </span>
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
           <div>
-            <label className="text-xs font-semibold text-slate-600">
-              Google Gemini API Key (from aistudio.google.com)
-            </label>
+            <label className="text-xs font-semibold text-slate-600">Company Name</label>
             <input
-              type="password"
-              value={geminiApiKey}
-              onChange={(e) => setGeminiApiKey(e.target.value)}
-              placeholder={
-                settingsData?.integrations.geminiConfigured
-                  ? "Already configured — enter new key to replace"
-                  : "AIza..."
-              }
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              value={bizName}
+              onChange={(e) => setBizName(e.target.value)}
+              placeholder="Vivek Enterprises"
+              className="mt-1 w-full input-dark px-3 py-2 text-sm"
+              required
             />
           </div>
-
           <div>
-            <label className="text-xs font-semibold text-slate-600">
-              Public HTTPS Base URL (ngrok or deployed domain)
-            </label>
+            <label className="text-xs font-semibold text-slate-600">City</label>
             <input
-              value={publicBaseUrl}
-              onChange={(e) => setPublicBaseUrl(e.target.value)}
-              placeholder="https://your-url.ngrok-free.app"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              value={city}
+              onChange={(e) => setCity(e.target.value)}
+              placeholder="Pune"
+              className="mt-1 w-full input-dark px-3 py-2 text-sm"
+              required
             />
           </div>
-
           <div>
-            <label className="text-xs font-semibold text-slate-600">
-              Meta Instagram Business User ID
-            </label>
+            <label className="text-xs font-semibold text-slate-600">Instagram Handle</label>
             <input
-              value={metaIgUserId}
-              onChange={(e) => setMetaIgUserId(e.target.value)}
-              placeholder="178414..."
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              value={igHandle}
+              onChange={(e) => setIgHandle(e.target.value)}
+              placeholder="@vivek_enterprises28"
+              className="mt-1 w-full input-dark px-3 py-2 text-sm"
             />
           </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-600">
-              Meta Long-Lived Access Token
-            </label>
+          <div className="sm:col-span-3">
+            <label className="text-xs font-semibold text-slate-600">Target Buyers</label>
             <input
-              type="password"
-              value={metaAccessToken}
-              onChange={(e) => setMetaAccessToken(e.target.value)}
-              placeholder="EAA..."
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
+              value={targetAudience}
+              onChange={(e) => setTargetAudience(e.target.value)}
+              placeholder="First-time flat buyers, IT professionals & weekend plot investors"
+              className="mt-1 w-full input-dark px-3 py-2 text-sm"
             />
           </div>
         </div>
 
         <button
           type="submit"
-          className="rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-600 cursor-pointer"
+          disabled={savingProfile}
+          className="rounded-xl bg-[#1f2022] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[#313336] disabled:opacity-60 transition cursor-pointer"
         >
-          Save Keys Locally & Activate
-        </button>
-      </form>
-
-      {/* Business Profile */}
-      <form onSubmit={saveProfile} className="rounded-2xl border border-emerald-100 bg-white p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-900">Business Profile</h2>
-          {savedMsg && <span className="text-xs font-semibold text-emerald-700">{savedMsg}</span>}
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <input
-            value={bizName}
-            onChange={(e) => setBizName(e.target.value)}
-            placeholder="Business Name"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            placeholder="City"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={igHandle}
-            onChange={(e) => setIgHandle(e.target.value)}
-            placeholder="@instagram_handle"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-          <input
-            value={whatsapp}
-            onChange={(e) => setWhatsapp(e.target.value)}
-            placeholder="WhatsApp Number"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
-          />
-        </div>
-        <button
-          type="submit"
-          className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
-        >
-          Save Profile
+          {savingProfile ? "Saving..." : "Save Profile"}
         </button>
       </form>
 
       {/* Flats & Plots Inventory */}
-      <div className="rounded-2xl border border-emerald-100 bg-white p-5 space-y-4">
-        <h2 className="text-sm font-semibold text-slate-900">Flats & Plots Inventory</h2>
+      <div className="card-modern p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-bold text-slate-900">
+            Flats &amp; Plots Portfolio ({properties.length})
+          </h2>
+          <span className="text-xs text-slate-500">
+            Used automatically in Content Studio &amp; AI answers
+          </span>
+        </div>
 
         <form onSubmit={addProperty} className="grid grid-cols-1 gap-3 sm:grid-cols-6">
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Society / Project Title"
-            className="sm:col-span-2 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            placeholder="Society / Project Name"
+            className="sm:col-span-2 input-dark px-3 py-2 text-sm"
             required
           />
           <select
             value={pType}
             onChange={(e) => setPType(e.target.value as "flat" | "plot")}
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="input-dark px-3 py-2 text-sm"
           >
             <option value="flat">Flat</option>
             <option value="plot">Plot</option>
@@ -292,7 +289,7 @@ export function SetupTab({ properties, settingsData, onRefresh }: SetupTabProps)
             value={location}
             onChange={(e) => setLocation(e.target.value)}
             placeholder="Location"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="input-dark px-3 py-2 text-sm"
             required
           />
           <input
@@ -300,60 +297,71 @@ export function SetupTab({ properties, settingsData, onRefresh }: SetupTabProps)
             value={area}
             onChange={(e) => setArea(e.target.value)}
             placeholder="Sq.ft"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="input-dark px-3 py-2 text-sm"
           />
           <input
             type="number"
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             placeholder="Price (Lakhs)"
-            className="rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="input-dark px-3 py-2 text-sm"
           />
           <input
             value={highlights}
             onChange={(e) => setHighlights(e.target.value)}
             placeholder="Key highlights (e.g. RERA Approved, Corner Plot, Clubhouse)"
-            className="sm:col-span-5 rounded-xl border border-slate-300 px-3 py-2 text-sm"
+            className="sm:col-span-5 input-dark px-3 py-2 text-sm"
           />
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-500 px-3 py-2 text-sm font-semibold text-white hover:bg-emerald-600 cursor-pointer"
+            disabled={addingProp}
+            className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#1f6e43] px-3 py-2 text-sm font-semibold text-white hover:bg-[#195936] disabled:opacity-60 cursor-pointer"
           >
             <Plus className="h-4 w-4" /> Add
           </button>
         </form>
 
-        <div className="divide-y divide-slate-100">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {properties.map((p) => (
-            <div key={p.id} className="flex items-center justify-between py-3 text-sm gap-3">
+            <div
+              key={p.id}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-[#e6e3dc] bg-[#faf9f6] p-3 hover:border-[#1f6e43] transition"
+            >
               <div className="flex items-center gap-3 min-w-0">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={
                     p.image_url ||
-                    (p.property_type === "plot" ? "/images/plot-modern.jpg" : "/images/flat-modern.jpg")
+                    (p.property_type === "plot"
+                      ? "/images/plot-modern.jpg"
+                      : "/images/flat-modern.jpg")
                   }
                   alt={p.title}
-                  className="h-11 w-14 rounded-lg object-cover border border-slate-200 shrink-0"
+                  className="h-14 w-16 rounded-xl object-cover border border-zinc-200 shrink-0"
                 />
                 <div className="min-w-0">
-                  <span
-                    className={`mr-2 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                      p.property_type === "flat"
-                        ? "bg-slate-900 text-white"
-                        : "bg-emerald-100 text-emerald-800"
-                    }`}
-                  >
-                    {p.property_type.toUpperCase()}
-                  </span>
-                  <span className="font-semibold text-slate-900">{p.title}</span>
-                  <p className="text-xs text-slate-500 truncate mt-0.5">
-                    {p.location} • {p.area_sqft} sq.ft • ₹{p.price_lakhs}L
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                        p.property_type === "flat"
+                          ? "bg-[#f3f1ea] text-[#5c4f24]"
+                          : "bg-[#edf7f1] text-[#1f6e43]"
+                      }`}
+                    >
+                      {p.property_type}
+                    </span>
+                    <span className="font-bold text-sm text-zinc-900 truncate">{p.title}</span>
+                  </div>
+                  <p className="text-xs text-zinc-500 truncate mt-0.5">
+                    {p.location} • {p.area_sqft} sq.ft •{" "}
+                    <strong className="text-[#1f6e43]">₹{p.price_lakhs}L</strong>
                   </p>
                 </div>
               </div>
               <button
                 onClick={() => deleteProperty(p.id)}
-                className="text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer shrink-0 transition"
+                title="Remove property"
               >
                 <Trash2 className="h-4 w-4" />
               </button>

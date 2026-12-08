@@ -7,10 +7,11 @@ export async function GET() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
-  const db = getDb();
-  const records = db
-    .prepare("SELECT * FROM sales_records WHERE user_id = ? ORDER BY month DESC, id DESC")
-    .all(user.id) as unknown as SaleRecord[];
+  const db = await getDb();
+  const records = await db.queryAll<SaleRecord>(
+    "SELECT * FROM sales_records WHERE user_id = ? ORDER BY month DESC, id DESC",
+    [user.id]
+  );
 
   const monthly = aggregateMonthlySales(records);
 
@@ -29,16 +30,16 @@ export async function GET() {
   >();
 
   for (const r of records) {
-    totalRevenueLakhs += r.revenue_lakhs;
-    totalEnquiries += r.enquiries;
-    totalSiteVisits += r.site_visits;
-    totalIgReach += r.ig_reach || 0;
+    totalRevenueLakhs += Number(r.revenue_lakhs);
+    totalEnquiries += Number(r.enquiries);
+    totalSiteVisits += Number(r.site_visits);
+    totalIgReach += Number(r.ig_reach || 0);
     if (r.property_type === "flat") {
-      flatUnits += r.units_sold;
-      flatRevenueLakhs += r.revenue_lakhs;
+      flatUnits += Number(r.units_sold);
+      flatRevenueLakhs += Number(r.revenue_lakhs);
     } else {
-      plotUnits += r.units_sold;
-      plotRevenueLakhs += r.revenue_lakhs;
+      plotUnits += Number(r.units_sold);
+      plotRevenueLakhs += Number(r.revenue_lakhs);
     }
 
     const ch = channelMap.get(r.channel) || {
@@ -48,10 +49,10 @@ export async function GET() {
       enquiries: 0,
       igReach: 0,
     };
-    ch.units += r.units_sold;
-    ch.revenueLakhs += r.revenue_lakhs;
-    ch.enquiries += r.enquiries;
-    ch.igReach += r.ig_reach || 0;
+    ch.units += Number(r.units_sold);
+    ch.revenueLakhs += Number(r.revenue_lakhs);
+    ch.enquiries += Number(r.enquiries);
+    ch.igReach += Number(r.ig_reach || 0);
     channelMap.set(r.channel, ch);
   }
 
@@ -103,22 +104,23 @@ export async function POST(req: Request) {
   const month = body.month && /^\d{4}-\d{2}$/.test(body.month) ? body.month : "2026-12";
   const pType = body.property_type === "plot" ? "plot" : "flat";
   const title = body.property_title?.trim() || (pType === "flat" ? "Flat Booking" : "Plot Booking");
-  const units = Math.max(1, Number(body.units_sold) || 1);
-  const enquiries = Math.max(units, Number(body.enquiries) || units * 12);
-  const visits = Math.max(units, Number(body.site_visits) || units * 4);
-  const revenue = Math.max(1, Number(body.revenue_lakhs) || 50);
-  const igReach = Math.max(0, Number(body.ig_reach) || enquiries * 450);
-  const igPosts = Math.max(1, Number(body.ig_posts_count) || 8);
+  const units = Math.max(0, Number(body.units_sold) || 0);
+  const enquiries = Math.max(0, Number(body.enquiries) || 0);
+  const visits = Math.max(0, Number(body.site_visits) || 0);
+  const revenue = Math.max(0, Number(body.revenue_lakhs) || 0);
+  const igReach = Math.max(0, Number(body.ig_reach) || 0);
+  const igPosts = Math.max(0, Number(body.ig_posts_count) || 1);
   const channel = body.channel?.trim() || "Instagram Reels";
 
-  const db = getDb();
-  const res = db
-    .prepare(
-      `INSERT INTO sales_records (user_id, month, property_type, property_title, units_sold, enquiries, site_visits, revenue_lakhs, ig_reach, ig_posts_count, channel)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(user.id, month, pType, title, units, enquiries, visits, revenue, igReach, igPosts, channel);
+  const db = await getDb();
+  const newId = await db.insertReturningId(
+    `INSERT INTO sales_records (user_id, month, property_type, property_title, units_sold, enquiries, site_visits, revenue_lakhs, ig_reach, ig_posts_count, channel)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [user.id, month, pType, title, units, enquiries, visits, revenue, igReach, igPosts, channel]
+  );
 
-  const created = db.prepare("SELECT * FROM sales_records WHERE id = ?").get(res.lastInsertRowid);
+  const created = await db.queryOne<SaleRecord>("SELECT * FROM sales_records WHERE id = ?", [
+    newId,
+  ]);
   return NextResponse.json({ record: created }, { status: 201 });
 }

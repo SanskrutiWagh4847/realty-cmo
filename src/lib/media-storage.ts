@@ -33,15 +33,14 @@ export function getMediaSearchDirs(): string[] {
   return Array.from(new Set(dirs));
 }
 
-export function saveMediaAsset(
+export async function saveMediaAsset(
   filename: string,
   mimeType: string,
   buffer: Buffer,
   subDir: "generated" | "uploads" = "generated"
-): void {
+): Promise<void> {
   const safeName = path.basename(filename);
 
-  // 1. Write to persistent media directory (if configured) and public subfolder
   const targetDirs = new Set<string>([
     getPersistentMediaDir(),
     path.join(/*turbopackIgnore: true*/ process.cwd(), "public", subDir),
@@ -51,25 +50,26 @@ export function saveMediaAsset(
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, safeName), buffer);
     } catch {
-      // Non-fatal if one directory is read-only; SQLite BLOB backup still persists
+      // Non-fatal if directory is read-only
     }
   }
 
-  // 2. Persist binary asset inside SQLite media_assets so restarts never lose it
-  const db = getDb();
-  db.prepare(
+  const db = await getDb();
+  await db.execute(
     `INSERT INTO media_assets (filename, mime_type, data) VALUES (?, ?, ?)
-     ON CONFLICT(filename) DO UPDATE SET mime_type = excluded.mime_type, data = excluded.data`
-  ).run(safeName, mimeType, buffer);
+     ON CONFLICT(filename) DO UPDATE SET mime_type = excluded.mime_type, data = excluded.data`,
+    [safeName, mimeType, buffer]
+  );
 }
 
-export function readMediaAsset(filename: string): { buffer: Buffer; mimeType: string } | null {
+export async function readMediaAsset(
+  filename: string
+): Promise<{ buffer: Buffer; mimeType: string } | null> {
   const safeName = path.basename(filename);
   const ext = path.extname(safeName).toLowerCase();
   const mimeType = MIME_MAP[ext];
   if (!mimeType) return null;
 
-  // 1. Check disk directories first
   for (const dir of getMediaSearchDirs()) {
     const candidate = path.join(dir, safeName);
     if (fs.existsSync(candidate)) {
@@ -77,11 +77,11 @@ export function readMediaAsset(filename: string): { buffer: Buffer; mimeType: st
     }
   }
 
-  // 2. Fallback to SQLite media_assets BLOB and warm disk cache
-  const db = getDb();
-  const row = db
-    .prepare("SELECT mime_type, data FROM media_assets WHERE filename = ?")
-    .get(safeName) as { mime_type: string; data: Uint8Array } | undefined;
+  const db = await getDb();
+  const row = await db.queryOne<{ mime_type: string; data: Uint8Array | Buffer }>(
+    "SELECT mime_type, data FROM media_assets WHERE filename = ?",
+    [safeName]
+  );
 
   if (row?.data) {
     const buf = Buffer.from(row.data);
@@ -106,10 +106,6 @@ export function isCloudinaryConfigured(): boolean {
   );
 }
 
-/**
- * Uploads image/video buffer directly to Cloudinary via signed REST API (no extra npm packages)
- * so media remains permanently reachable on public HTTPS CDN across Render sleeps and redeploys.
- */
 export async function uploadToCloudinary(
   buffer: Buffer,
   filename: string,
@@ -125,7 +121,6 @@ export async function uploadToCloudinary(
   const folder = "realty-cmo";
   const publicId = path.basename(filename, path.extname(filename));
 
-  // Cloudinary signature requires alphabetical parameter sorting
   const toSign = `folder=${folder}&public_id=${publicId}&timestamp=${timestamp}${apiSecret}`;
   const signature = crypto.createHash("sha1").update(toSign).digest("hex");
 

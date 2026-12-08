@@ -1,22 +1,33 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, type ChangeEvent } from "react";
 import {
-  AlertTriangle,
   Camera,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   ExternalLink,
   Film,
-  Image as ImageIcon,
+  Hash,
+  Heart,
+  ImagePlus,
+  Layers,
+  Loader2,
+  MessageCircle,
+  Music2,
+  Pause,
   Play,
   RefreshCw,
   Send,
   Sparkles,
-  Square,
   Trash2,
+  TrendingUp,
   Upload,
+  Video,
+  Volume2,
+  VolumeX,
+  Wand2,
   XCircle,
 } from "lucide-react";
 import type { CampaignItem, PropertyItem, ReelSceneItem, SettingsData } from "@/types/cmo";
@@ -29,9 +40,30 @@ interface ContentStudioProps {
 }
 
 const BUILTIN_PHOTOS = [
-  { label: "Modern Flats Exterior", url: "/images/flat-modern.jpg" },
-  { label: "Luxury Flat Living Room", url: "/images/flat-interior.jpg" },
-  { label: "Gated NA Plots Layout", url: "/images/plot-modern.jpg" },
+  { label: "Modern Flats Exterior", url: "/images/flat-modern.jpg", type: "flat" as const },
+  { label: "Luxury Flat Interior", url: "/images/flat-interior.jpg", type: "flat" as const },
+  { label: "Green Villa Plot Layout", url: "/images/plot-modern.jpg", type: "plot" as const },
+];
+
+const GOALS = [
+  "Generate Site Visit Bookings",
+  "Launch Price & Token Offer",
+  "Clear Title & RERA Trust",
+  "Weekend Open House Invite",
+  "NRI & Investor Appreciation",
+];
+
+const TONES = ["Modern Luxury", "Trustworthy & Family", "Urgent Offer", "Investor ROI"];
+
+const DESIGN_STYLES: Array<{
+  id: "modern_mint" | "luxury_dark" | "split_card" | "bold_offer";
+  name: string;
+  desc: string;
+}> = [
+  { id: "modern_mint", name: "Modern Mint Glass", desc: "Editorial gradient with emerald accent" },
+  { id: "luxury_dark", name: "Royal Onyx Gold", desc: "Luxury dark poster with warm gold frame" },
+  { id: "split_card", name: "Split Architectural", desc: "Clean top-photo, crisp bottom info card" },
+  { id: "bold_offer", name: "High-Impact Offer", desc: "Bold campaign headline & launch badge" },
 ];
 
 function parseScenes(json: string): ReelSceneItem[] {
@@ -45,99 +77,74 @@ function parseScenes(json: string): ReelSceneItem[] {
 
 function ReelPlayer({ campaign }: { campaign: CampaignItem }) {
   const scenes = parseScenes(campaign.scenes_json);
-  const [playing, setPlaying] = useState(false);
-  const [sceneIndex, setSceneIndex] = useState(0);
+  const [activeSlide, setActiveSlide] = useState(0);
+  const [playingSlides, setPlayingSlides] = useState(false);
 
-  useEffect(() => {
-    if (!playing || scenes.length === 0) return;
-    const timer = setInterval(() => {
-      setSceneIndex((prev) => (prev + 1) % scenes.length);
-    }, 2800);
-    return () => clearInterval(timer);
-  }, [playing, scenes.length]);
-
-  // If server already rendered a real .mp4 video, render native HTML5 video player!
-  if (campaign.video_url && campaign.video_url.endsWith(".mp4")) {
+  if (campaign.video_url) {
     return (
-      <div className="space-y-3 w-full flex flex-col items-center">
-        <video
-          src={campaign.video_url}
-          poster={campaign.media_url}
-          controls
-          playsInline
-          className="aspect-[9/16] w-56 rounded-2xl border border-emerald-300 bg-black object-cover shadow-md"
-        />
-        <a
-          href={campaign.video_url}
-          download={`reel-${campaign.id}.mp4`}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-        >
-          <Download className="h-3.5 w-3.5" /> Download Reel (.mp4)
-        </a>
+      <div className="space-y-2.5">
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 shadow-sm">
+          <video
+            src={campaign.video_url}
+            poster={campaign.media_url}
+            controls
+            playsInline
+            preload="metadata"
+            className="mx-auto max-h-[420px] w-full object-contain"
+          />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[#1f6e43]">
+            <Film className="h-3.5 w-3.5" /> Multi-Scene H.264 MP4 Reel Ready
+          </span>
+          <a
+            href={campaign.video_url}
+            download={`vivek-reel-${campaign.id}.mp4`}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6d3cb] bg-white px-3 py-1.5 font-semibold text-zinc-700 hover:border-[#1f6e43] hover:text-[#1f6e43] transition"
+          >
+            <Download className="h-3.5 w-3.5" /> Download .mp4
+          </a>
+        </div>
       </div>
     );
   }
 
-  const activeScene = scenes[sceneIndex];
-  const bgImg =
-    campaign.bg_image_url ||
-    (campaign.property_type === "plot" ? "/images/plot-modern.jpg" : "/images/flat-modern.jpg");
-
   return (
-    <div className="space-y-3">
-      <div className="relative mx-auto aspect-[9/16] w-56 overflow-hidden rounded-2xl border border-emerald-300 shadow-md flex flex-col justify-between p-4 text-white">
+    <div className="space-y-2.5">
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-950">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
         <img
-          src={bgImg}
-          alt={campaign.property_title}
-          className="absolute inset-0 h-full w-full object-cover"
+          src={campaign.media_url}
+          alt={campaign.headline}
+          className="max-h-[400px] w-full object-contain"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-emerald-950/75 via-emerald-950/45 to-emerald-950/90" />
-
-        <div className="relative z-10 flex items-center justify-between text-[10px]">
-          <span className="rounded-full bg-emerald-500 px-2 py-0.5 font-bold tracking-wide text-white">
-            9:16 REEL {scenes.length > 0 ? `• ${sceneIndex + 1}/${scenes.length}` : ""}
-          </span>
-          <span className="text-emerald-100">{activeScene?.durationSec || "0-15s"}</span>
-        </div>
-
-        <div className="relative z-10 space-y-2 my-auto">
-          <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-            {campaign.property_title}
-          </p>
-          <p className="text-base font-bold leading-snug">
-            {activeScene?.overlayText || campaign.headline}
-          </p>
-          <p className="text-[11px] leading-relaxed text-emerald-50 bg-black/45 rounded-lg p-2">
-            {activeScene?.voiceover || campaign.subheadline}
-          </p>
-        </div>
-
-        <div className="relative z-10 space-y-2">
-          <div className="flex gap-1">
-            {scenes.map((_, i) => (
-              <div
-                key={i}
-                className={`h-1 flex-1 rounded-full ${
-                  i === sceneIndex ? "bg-emerald-300" : "bg-white/30"
-                }`}
-              />
-            ))}
+        {scenes.length > 0 && (
+          <div className="absolute inset-x-3 bottom-3 rounded-xl bg-slate-900/85 p-3 text-white backdrop-blur-md">
+            <div className="flex items-center justify-between text-[11px] text-indigo-200">
+              <span>
+                Scene {scenes[activeSlide]?.sceneNumber ?? 1} / {scenes.length} (
+                {scenes[activeSlide]?.durationSec ?? "3s"})
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !playingSlides;
+                  setPlayingSlides(next);
+                  if (next) {
+                    setActiveSlide((prev) => (prev + 1) % scenes.length);
+                  }
+                }}
+                className="inline-flex items-center gap-1 rounded-md bg-white/15 px-2 py-0.5 text-[11px] font-semibold hover:bg-white/25"
+              >
+                {playingSlides ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+                Next Scene
+              </button>
+            </div>
+            <p className="mt-1 text-xs font-semibold text-white">
+              {scenes[activeSlide]?.overlayText}
+            </p>
           </div>
-          <div className="rounded-lg bg-emerald-400 px-2.5 py-1.5 text-center text-[11px] font-bold text-emerald-950">
-            {campaign.cta}
-          </div>
-        </div>
-      </div>
-
-      <div className="flex justify-center">
-        <button
-          type="button"
-          onClick={() => setPlaying((p) => !p)}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-medium text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-        >
-          {playing ? <Square className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-          {playing ? "Pause Preview" : "Play Scene Preview"}
-        </button>
+        )}
       </div>
     </div>
   );
@@ -149,182 +156,225 @@ export function ContentStudioTab({
   settingsData,
   onRefresh,
 }: ContentStudioProps) {
-  const [sourceMode, setSourceMode] = useState<"custom" | "inventory">("custom");
-  const [propertyId, setPropertyId] = useState<number>(properties[0]?.id || 1);
-
-  const [customSocietyName, setCustomSocietyName] = useState("Verdant Mint Residency");
-  const [customPropertyType, setCustomPropertyType] = useState<"flat" | "plot">("flat");
-  const [customLocation, setCustomLocation] = useState("Baner-Wakad Corridor, Pune");
-  const [customAreaSqft, setCustomAreaSqft] = useState("1250");
-  const [customPriceLakhs, setCustomPriceLakhs] = useState("74");
-  const [customHighlights, setCustomHighlights] = useState(
-    "RERA Approved, Club House, Solar Rooftop, 2 Covered Parkings"
+  const [sourceMode, setSourceMode] = useState<"custom" | "inventory">(
+    properties.length > 0 ? "inventory" : "custom"
   );
-  const [customHeadline, setCustomHeadline] = useState("");
-  const [customCta, setCustomCta] = useState("");
-  const [includeContact, setIncludeContact] = useState(true);
+  const [selectedPropertyId, setSelectedPropertyId] = useState<number>(properties[0]?.id ?? 0);
+
+  const [customSocietyName, setCustomSocietyName] = useState("");
+  const [customPropertyType, setCustomPropertyType] = useState<"flat" | "plot">("flat");
+  const [customLocation, setCustomLocation] = useState("");
+  const [customAreaSqft, setCustomAreaSqft] = useState("1250");
+  const [customPriceLakhs, setCustomPriceLakhs] = useState("85");
+  const [customHighlights, setCustomHighlights] = useState(
+    "RERA Approved • Covered Parking • Rooftop Garden"
+  );
+
+  const [contentType, setContentType] = useState<"post" | "reel">("post");
   const [templateStyle, setTemplateStyle] = useState<
     "modern_mint" | "luxury_dark" | "split_card" | "bold_offer"
   >("modern_mint");
   const [aspectRatio, setAspectRatio] = useState<"1:1" | "4:5">("1:1");
   const [audioMode, setAudioMode] = useState<"ambient" | "silent">("ambient");
-  const [reelPhotos, setReelPhotos] = useState<string[]>([
-    "/images/flat-modern.jpg",
-    "/images/flat-interior.jpg",
+  const [goal, setGoal] = useState(GOALS[0]);
+  const [tone, setTone] = useState(TONES[0]);
+  const [customHeadline, setCustomHeadline] = useState("");
+  const [customCta, setCustomCta] = useState('DM "INFO" on Instagram');
+  const [customOffer, setCustomOffer] = useState("");
+
+  const [customImageUrl, setCustomImageUrl] = useState<string>(BUILTIN_PHOTOS[0].url);
+  const [reelBgUrls, setReelBgUrls] = useState<string[]>([
+    BUILTIN_PHOTOS[0].url,
+    BUILTIN_PHOTOS[1].url,
   ]);
-  const [customImageUrl, setCustomImageUrl] = useState("/images/flat-modern.jpg");
+  const [uploadedPhotos, setUploadedPhotos] = useState<Array<{ label: string; url: string }>>([]);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
-  const [contentType, setContentType] = useState<"post" | "reel">("post");
-  const [goal, setGoal] = useState("Book Weekend Site Visits");
-  const [tone, setTone] = useState("Trustworthy & Modern");
-  const [customOffer, setCustomOffer] = useState("Zero Floor-Rise + ₹51,000 Booking Token");
   const [generating, setGenerating] = useState(false);
+  const [syncingInsights, setSyncingInsights] = useState(false);
+  const [actionId, setActionId] = useState<number | null>(null);
+  const [copiedId, setCopiedId] = useState<number | null>(null);
+  const [feedback, setFeedback] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
-  const [busyId, setBusyId] = useState<number | null>(null);
-  const [scheduleInputs, setScheduleInputs] = useState<Record<number, string>>({});
   const [edits, setEdits] = useState<
     Record<
       number,
       {
-        property_title?: string;
-        headline?: string;
-        subheadline?: string;
-        cta?: string;
-        caption?: string;
+        property_title: string;
+        headline: string;
+        subheadline: string;
+        cta: string;
+        caption: string;
+        scheduledAt: string;
       }
     >
   >({});
-  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
-  useEffect(() => {
-    if (properties.length > 0 && !properties.some((p) => p.id === propertyId)) {
-      setPropertyId(properties[0].id);
-    }
-  }, [properties, propertyId]);
+  const allPhotos = [
+    ...uploadedPhotos,
+    ...BUILTIN_PHOTOS.map((p) => ({ label: p.label, url: p.url })),
+  ];
 
-  const [syncingInsights, setSyncingInsights] = useState(false);
-
-  async function syncLiveInsights() {
-    setSyncingInsights(true);
-    try {
-      const res = await fetch("/api/campaigns/sync-insights", { method: "POST" });
-      const data = await res.json();
-      setToast({
-        ok: true,
-        text: `Synced live Instagram metrics for ${data.synced ?? 0} published post(s).`,
-      });
-      onRefresh();
-    } finally {
-      setSyncingInsights(false);
-    }
-  }
-
+  const metaConfigured = Boolean(settingsData?.integrations?.meta?.configured);
   const pendingCampaigns = campaigns.filter((c) => c.status === "pending_approval");
   const queueOrPublished = campaigns.filter((c) => c.status !== "pending_approval");
 
-  async function handlePhotoUpload(file: File) {
+  function getEditState(c: CampaignItem) {
+    if (edits[c.id]) return edits[c.id];
+    const defaultSchedule = new Date(Date.now() + 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 16);
+    return {
+      property_title: c.property_title,
+      headline: c.headline,
+      subheadline: c.subheadline,
+      cta: c.cta,
+      caption: c.caption,
+      scheduledAt: c.scheduled_at ? c.scheduled_at.slice(0, 16) : defaultSchedule,
+    };
+  }
+
+  function updateEditField(
+    c: CampaignItem,
+    field: "property_title" | "headline" | "subheadline" | "cta" | "caption" | "scheduledAt",
+    value: string
+  ) {
+    const current = getEditState(c);
+    setEdits((prev) => ({
+      ...prev,
+      [c.id]: { ...current, [field]: value },
+    }));
+  }
+
+  async function handlePhotoUpload(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
     setUploadingPhoto(true);
+    setFeedback(null);
     try {
       const fd = new FormData();
       fd.append("file", file);
-      const res = await fetch("/api/upload-image", { method: "POST", body: fd });
+      const res = await fetch("/api/upload-image", {
+        method: "POST",
+        headers: { "ngrok-skip-browser-warning": "true" },
+        body: fd,
+      });
       const data = await res.json();
-      if (res.ok && data.imageUrl) {
-        setCustomImageUrl(data.imageUrl);
-        setReelPhotos((prev) => [data.imageUrl, ...prev.filter((u) => u !== data.imageUrl)]);
-        setToast({
-          ok: true,
-          text: "Uploaded custom society photo! It will be used on your next Post/Reel.",
-        });
-      } else {
-        setToast({ ok: false, text: data.error || "Could not upload image." });
+      if (!res.ok) throw new Error(data.error || "Upload failed");
+      const newPhoto = { label: file.name.slice(0, 26), url: data.url as string };
+      setUploadedPhotos((prev) => [newPhoto, ...prev]);
+      setCustomImageUrl(data.url as string);
+      if (contentType === "reel") {
+        setReelBgUrls((prev) => [data.url as string, ...prev.slice(0, 3)]);
       }
+      setFeedback({ type: "ok", text: `Uploaded photo "${file.name}" for Vivek Enterprises.` });
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Photo upload failed.",
+      });
     } finally {
       setUploadingPhoto(false);
+      e.target.value = "";
     }
   }
 
-  async function handleGenerate(e: React.FormEvent) {
-    e.preventDefault();
+  function toggleReelPhoto(url: string) {
+    setReelBgUrls((prev) => {
+      if (prev.includes(url)) {
+        return prev.length > 1 ? prev.filter((u) => u !== url) : prev;
+      }
+      return [...prev.slice(-3), url];
+    });
+  }
+
+  async function handleGenerate() {
+    if (sourceMode === "custom" && !customSocietyName.trim()) {
+      setFeedback({ type: "err", text: "Please enter a Society / Project Name first." });
+      return;
+    }
     setGenerating(true);
-    setToast(null);
+    setFeedback(null);
     try {
       const payload =
-        sourceMode === "custom"
+        sourceMode === "inventory"
           ? {
-              mode: "custom",
-              customSocietyName,
-              customPropertyType,
-              customLocation,
-              customAreaSqft: Number(customAreaSqft),
-              customPriceLakhs: Number(customPriceLakhs),
-              customHighlights,
-              customHeadline,
-              customCta,
-              includeContact,
+              mode: "inventory",
+              propertyId: selectedPropertyId || properties[0]?.id,
+              contentType,
               templateStyle,
               aspectRatio,
               audioMode,
-              reelBgUrls: reelPhotos,
-              customImageUrl,
-              contentType,
               goal,
               tone,
-              customOffer,
+              customHeadline: customHeadline.trim() || undefined,
+              customCta: customCta.trim() || undefined,
+              customOffer: customOffer.trim() || undefined,
+              includeContact: false,
+              customImageUrl,
+              reelBgUrls: contentType === "reel" ? reelBgUrls : undefined,
             }
           : {
-              mode: "inventory",
-              propertyId,
-              customHeadline,
-              customCta,
-              includeContact,
+              mode: "custom",
+              customSocietyName: customSocietyName.trim(),
+              customPropertyType,
+              customLocation: customLocation.trim() || "Prime Location",
+              customAreaSqft: Number(customAreaSqft) || 1200,
+              customPriceLakhs: Number(customPriceLakhs) || 75,
+              customHighlights: customHighlights.trim(),
+              customImageUrl,
+              reelBgUrls: contentType === "reel" ? reelBgUrls : undefined,
+              contentType,
               templateStyle,
               aspectRatio,
               audioMode,
-              reelBgUrls: reelPhotos,
-              customImageUrl,
-              contentType,
               goal,
               tone,
-              customOffer,
+              customHeadline: customHeadline.trim() || undefined,
+              customCta: customCta.trim() || undefined,
+              customOffer: customOffer.trim() || undefined,
+              includeContact: false,
             };
 
       const res = await fetch("/api/campaigns/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
-      if (!res.ok) {
-        setToast({ ok: false, text: data.error || "Failed to generate content." });
-      } else {
-        setToast({
-          ok: true,
-          text: `Generated ${contentType.toUpperCase()} for "${data.campaign.property_title}"! Review the preview below before approving.`,
-        });
-        onRefresh();
-      }
+      if (!res.ok) throw new Error(data.error || "Failed to generate campaign");
+      setFeedback({
+        type: "ok",
+        text: `${contentType === "reel" ? "Video Reel" : "Instagram Poster"} generated and added to Approval Queue!`,
+      });
+      onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Generation failed.",
+      });
     } finally {
       setGenerating(false);
     }
   }
 
-  async function handleAction(
-    camp: CampaignItem,
-    action: "approve_publish" | "approve_schedule" | "reject" | "re_render"
+  async function handleCampaignAction(
+    c: CampaignItem,
+    action: "re_render" | "approve_publish" | "approve_schedule" | "reject"
   ) {
-    setBusyId(camp.id);
-    setToast(null);
+    setActionId(c.id);
+    setFeedback(null);
+    const e = getEditState(c);
     try {
-      const e = edits[camp.id] || {};
-      const scheduledAt = scheduleInputs[camp.id]
-        ? new Date(scheduleInputs[camp.id]).toISOString()
-        : new Date(Date.now() + 15 * 60 * 1000).toISOString();
-
-      const res = await fetch(`/api/campaigns/${camp.id}`, {
+      const res = await fetch(`/api/campaigns/${c.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "ngrok-skip-browser-warning": "true",
+        },
         body: JSON.stringify({
           action,
           property_title: e.property_title,
@@ -332,679 +382,809 @@ export function ContentStudioTab({
           subheadline: e.subheadline,
           cta: e.cta,
           caption: e.caption,
-          scheduledAt: action === "approve_schedule" ? scheduledAt : undefined,
+          scheduledAt: action === "approve_schedule" ? e.scheduledAt : undefined,
         }),
       });
       const data = await res.json();
-      setToast({
-        ok: res.ok,
-        text: data.message || data.error || "Updated campaign.",
-      });
+      if (!res.ok) throw new Error(data.error || `Action ${action} failed`);
+
+      if (action === "approve_publish" && data.publishResult?.error) {
+        setFeedback({
+          type: "err",
+          text: `Instagram upload note: ${data.publishResult.error}`,
+        });
+      } else {
+        const msgMap = {
+          re_render: "Poster preview & copy updated!",
+          approve_publish:
+            data.campaign?.publish_mode === "live"
+              ? "Published live to @vivek_enterprises28 Instagram!"
+              : "Approved in Preview mode (open via ngrok HTTPS link to publish live).",
+          approve_schedule: `Scheduled for ${e.scheduledAt.replace("T", " ")}.`,
+          reject: "Campaign rejected and moved to history.",
+        };
+        setFeedback({ type: "ok", text: msgMap[action] });
+      }
       onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Action failed.",
+      });
     } finally {
-      setBusyId(null);
+      setActionId(null);
     }
   }
 
   async function handleDelete(id: number) {
-    await fetch(`/api/campaigns/${id}`, { method: "DELETE" });
-    onRefresh();
+    setActionId(id);
+    setFeedback(null);
+    try {
+      const res = await fetch(`/api/campaigns/${id}`, {
+        method: "DELETE",
+        headers: { "ngrok-skip-browser-warning": "true" },
+      });
+      if (!res.ok) throw new Error("Failed to delete campaign");
+      setFeedback({ type: "ok", text: "Campaign removed from workspace." });
+      onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Delete failed.",
+      });
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function handleSyncInsights() {
+    setSyncingInsights(true);
+    setFeedback(null);
+    try {
+      const res = await fetch("/api/campaigns/sync-insights", {
+        method: "POST",
+        headers: { "ngrok-skip-browser-warning": "true" },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Sync failed");
+      setFeedback({
+        type: "ok",
+        text: data.message || `Synced metrics across ${data.synced ?? 0} campaigns.`,
+      });
+      onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: "err",
+        text: err instanceof Error ? err.message : "Could not sync Instagram insights.",
+      });
+    } finally {
+      setSyncingInsights(false);
+    }
+  }
+
+  function handleCopyCaption(c: CampaignItem) {
+    const text = `${c.caption}\n\n${c.hashtags}`;
+    navigator.clipboard.writeText(text);
+    setCopiedId(c.id);
+    setTimeout(() => setCopiedId(null), 1800);
   }
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      {/* Header Banner */}
+      <div className="card-modern flex flex-col gap-4 p-6 md:flex-row md:items-center md:justify-between">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Custom Content Studio (Posts & Reels)
-          </h1>
-          <p className="text-sm text-slate-500">
-            Customize society name, details & photo → Approve → Auto-Upload to{" "}
-            <span className="font-semibold text-emerald-700">
-              {settingsData?.settings.instagram_handle || "@your_instagram"}
-            </span>
+          <span className="pill-indigo">Content Studio • Posts &amp; Video Reels</span>
+          <h2 className="mt-2 text-xl font-extrabold tracking-tight text-slate-900">
+            Create Flats &amp; Plots Posts &amp; Video Reels
+          </h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Generate designer Instagram creatives, soft Lo-Fi piano H.264 Reels, edit copy, and
+            approve before uploading to Vivek Enterprises Instagram.
           </p>
         </div>
-
-        <span
-          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${
-            settingsData?.integrations.meta.configured
-              ? "bg-emerald-100 text-emerald-800"
-              : "bg-amber-50 text-amber-800 border border-amber-200"
-          }`}
-        >
-          <Camera className="h-3.5 w-3.5" />
-          {settingsData?.integrations.meta.configured
-            ? "Meta Graph API: Live"
-            : "Meta IG: Sandbox Mode"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div
+            className={`inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold ${
+              metaConfigured
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-amber-200 bg-amber-50 text-amber-800"
+            }`}
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                metaConfigured ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+              }`}
+            />
+            {metaConfigured ? "Instagram Auto-Upload Active" : "Preview Mode (No Live IG)"}
+          </div>
+          <button
+            type="button"
+            onClick={handleSyncInsights}
+            disabled={syncingInsights}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#f8faff] px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${syncingInsights ? "animate-spin" : ""}`} />
+            {syncingInsights ? "Syncing..." : "Sync Live IG Metrics"}
+          </button>
+        </div>
       </div>
 
-      {toast && (
+      {/* Status Alert */}
+      {feedback && (
         <div
-          className={`rounded-xl border px-4 py-3 text-sm ${
-            toast.ok
-              ? "border-emerald-300 bg-emerald-50 text-emerald-900"
-              : "border-rose-300 bg-rose-50 text-rose-900"
+          className={`flex items-center justify-between rounded-2xl border px-4 py-3 text-sm font-medium ${
+            feedback.type === "ok"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-rose-200 bg-rose-50 text-rose-800"
           }`}
         >
-          {toast.text}
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            className="ml-4 text-xs font-bold opacity-70 hover:opacity-100 cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* Generator Form */}
-      <form
-        onSubmit={handleGenerate}
-        className="rounded-2xl border border-emerald-200 bg-white p-5 space-y-5 shadow-xs"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex rounded-xl border border-emerald-200 bg-emerald-50/70 p-1">
-            <button
-              type="button"
-              onClick={() => setSourceMode("custom")}
-              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                sourceMode === "custom"
-                  ? "bg-emerald-500 text-white shadow-xs"
-                  : "text-emerald-800"
-              }`}
-            >
-              Custom Society & Details
-            </button>
+      {/* Section 1: Creative Builder */}
+      <div className="card-modern p-6">
+        <div className="flex flex-col gap-4 border-b border-zinc-100 pb-5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#f3f1ea] text-[#5c4f24]">
+              <Wand2 className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-zinc-900">1. Design Campaign Creative</h3>
+              <p className="text-xs text-zinc-500">
+                Choose a Vivek Enterprises project or enter custom society details
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex rounded-xl border border-[#d6d3cb] bg-[#faf9f6] p-1">
             <button
               type="button"
               onClick={() => setSourceMode("inventory")}
               className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 sourceMode === "inventory"
-                  ? "bg-emerald-500 text-white shadow-xs"
-                  : "text-emerald-800"
+                  ? "bg-[#1f2022] text-white shadow-sm"
+                  : "text-zinc-600 hover:text-zinc-900"
               }`}
             >
-              Pick Saved Project
+              From Portfolio ({properties.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSourceMode("custom")}
+              className={`rounded-lg px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                sourceMode === "custom"
+                  ? "bg-[#1f2022] text-white shadow-sm"
+                  : "text-zinc-600 hover:text-zinc-900"
+              }`}
+            >
+              Custom Society / Offer
             </button>
           </div>
-
-          <span className="text-xs font-medium text-emerald-700">
-            {settingsData?.integrations.geminiConfigured
-              ? `Powered by ${settingsData.integrations.geminiModel}`
-              : "Local Smart Template (Add Gemini Key in Setup & Keys)"}
-          </span>
         </div>
 
-        {sourceMode === "custom" ? (
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="lg:col-span-2">
-              <label className="text-xs font-semibold text-slate-700">
-                Society / Project Name *
-              </label>
-              <input
-                value={customSocietyName}
-                onChange={(e) => setCustomSocietyName(e.target.value)}
-                placeholder="e.g. Emerald Park Residences"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Property Type</label>
-              <select
-                value={customPropertyType}
-                onChange={(e) => {
-                  const val = e.target.value as "flat" | "plot";
-                  setCustomPropertyType(val);
-                  setCustomImageUrl(
-                    val === "plot" ? "/images/plot-modern.jpg" : "/images/flat-modern.jpg"
-                  );
-                }}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                <option value="flat">Flat / Apartment</option>
-                <option value="plot">Residential / NA Plot</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Location</label>
-              <input
-                value={customLocation}
-                onChange={(e) => setCustomLocation(e.target.value)}
-                placeholder="e.g. Wakad, Pune"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-                required
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Area (sq.ft)</label>
-              <input
-                type="number"
-                value={customAreaSqft}
-                onChange={(e) => setCustomAreaSqft(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Price (₹ Lakhs)</label>
-              <input
-                type="number"
-                value={customPriceLakhs}
-                onChange={(e) => setCustomPriceLakhs(e.target.value)}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-
-            <div className="lg:col-span-2">
-              <label className="text-xs font-semibold text-slate-700">
-                Society Details / Amenities
-              </label>
-              <input
-                value={customHighlights}
-                onChange={(e) => setCustomHighlights(e.target.value)}
-                placeholder="e.g. RERA Approved, Clubhouse, 24x7 Security"
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-        ) : (
-          <div>
-            <label className="text-xs font-semibold text-slate-700">Select Saved Flat or Plot</label>
-            <select
-              value={propertyId}
-              onChange={(e) => setPropertyId(Number(e.target.value))}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              {properties.map((p) => (
-                <option key={p.id} value={p.id}>
-                  [{p.property_type.toUpperCase()}] {p.title} — {p.location} (₹{p.price_lakhs}L)
-                </option>
-              ))}
-            </select>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 border-t border-emerald-100 pt-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-700">Content Format</label>
-            <div className="mt-1 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setContentType("post")}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold cursor-pointer ${
-                  contentType === "post"
-                    ? "border-emerald-500 bg-emerald-500 text-white"
-                    : "border-slate-300 bg-white text-slate-700"
-                }`}
-              >
-                <ImageIcon className="h-4 w-4" /> Post
-              </button>
-              <button
-                type="button"
-                onClick={() => setContentType("reel")}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-semibold cursor-pointer ${
-                  contentType === "reel"
-                    ? "border-emerald-500 bg-emerald-500 text-white"
-                    : "border-slate-300 bg-white text-slate-700"
-                }`}
-              >
-                <Film className="h-4 w-4" /> Reel
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700">
-              Custom Poster Headline (Optional)
-            </label>
-            <input
-              value={customHeadline}
-              onChange={(e) => setCustomHeadline(e.target.value)}
-              placeholder="Leave blank for AI headline"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700">Campaign Goal</label>
-            <select
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              <option>Book Weekend Site Visits</option>
-              <option>Generate WhatsApp Leads</option>
-              <option>New Phase Launch</option>
-              <option>Limited Units Urgency</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700">Special Offer / Hook</label>
-            <input
-              value={customOffer}
-              onChange={(e) => setCustomOffer(e.target.value)}
-              placeholder="e.g. Zero Stamp Duty This Week"
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-        </div>
-
-        {/* Advanced Design, Format & Contact Controls */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4 border-t border-emerald-100 pt-4">
-          <div>
-            <label className="text-xs font-semibold text-slate-700">Design Style</label>
-            <select
-              value={templateStyle}
-              onChange={(e) =>
-                setTemplateStyle(
-                  e.target.value as "modern_mint" | "luxury_dark" | "split_card" | "bold_offer"
-                )
-              }
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-            >
-              <option value="modern_mint">Modern Mint Overlay</option>
-              <option value="split_card">Split Clean Photo Card</option>
-              <option value="luxury_dark">Luxury Gold & Dark</option>
-              <option value="bold_offer">Bold Offer Promo</option>
-            </select>
-          </div>
-
-          {contentType === "post" ? (
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Post Aspect Ratio</label>
-              <select
-                value={aspectRatio}
-                onChange={(e) => setAspectRatio(e.target.value as "1:1" | "4:5")}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                <option value="1:1">1:1 Square (1080×1080)</option>
-                <option value="4:5">4:5 Tall Feed (1080×1350)</option>
-              </select>
-            </div>
-          ) : (
-            <div>
-              <label className="text-xs font-semibold text-slate-700">Reel Background Music</label>
-              <select
-                value={audioMode}
-                onChange={(e) => setAudioMode(e.target.value as "ambient" | "silent")}
-                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm bg-white"
-              >
-                <option value="ambient">Warm Ambient Music + Transitions</option>
-                <option value="silent">Silent Video Track</option>
-              </select>
-            </div>
-          )}
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700">
-              Custom CTA Text (Optional)
-            </label>
-            <input
-              value={customCta}
-              onChange={(e) => setCustomCta(e.target.value)}
-              placeholder={includeContact ? "Auto (includes WhatsApp)" : "DM 'INFO' for Brochure"}
-              className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm"
-            />
-          </div>
-
-          <div className="flex items-end">
-            <label className="w-full flex items-center gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-semibold text-emerald-900 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={includeContact}
-                onChange={(e) => setIncludeContact(e.target.checked)}
-                className="h-4 w-4 accent-emerald-600 rounded"
-              />
-              <span>Include Contact Number on Post/Reel</span>
-            </label>
-          </div>
-        </div>
-
-        {contentType === "reel" && (
-          <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 p-3 space-y-2">
-            <p className="text-xs font-semibold text-emerald-900">
-              Multi-Photo Reel Scenes (Select photos to cycle smoothly across scenes):
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {BUILTIN_PHOTOS.map((img) => {
-                const selected = reelPhotos.includes(img.url);
-                return (
-                  <button
-                    key={img.url}
-                    type="button"
-                    onClick={() =>
-                      setReelPhotos((prev) =>
-                        selected
-                          ? prev.length > 1
-                            ? prev.filter((u) => u !== img.url)
-                            : prev
-                          : [...prev, img.url]
-                      )
-                    }
-                    className={`flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                      selected
-                        ? "border-emerald-500 bg-emerald-100 text-emerald-900"
-                        : "border-slate-200 bg-white text-slate-600"
-                    }`}
+        <div className="mt-6 grid gap-6 lg:grid-cols-12">
+          <div className="space-y-5 lg:col-span-7">
+            {sourceMode === "inventory" ? (
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Select Property from Vivek Enterprises Inventory
+                </label>
+                {properties.length === 0 ? (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-[#f8faff] p-4 text-xs text-slate-500">
+                    No inventory items added yet. Switch to &ldquo;Custom Society / Offer&rdquo; or
+                    add listings in Company Profile.
+                  </div>
+                ) : (
+                  <select
+                    value={selectedPropertyId}
+                    onChange={(e) => setSelectedPropertyId(Number(e.target.value))}
+                    className="input-dark w-full px-3.5 py-2.5 text-sm font-medium"
                   >
-                    <img src={img.url} alt={img.label} className="h-6 w-8 rounded object-cover" />
-                    {img.label} {selected ? "✓" : ""}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="text-xs font-semibold text-slate-700">
-              Poster / Reel Background Photo
-            </label>
-            <label className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer">
-              <Upload className="h-3.5 w-3.5" />
-              {uploadingPhoto ? "Uploading..." : "Upload Your Society Photo"}
-              <input
-                type="file"
-                accept=".jpg,.jpeg,.png,.webp"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) handlePhotoUpload(f);
-                  e.target.value = "";
-                }}
-              />
-            </label>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            {BUILTIN_PHOTOS.map((img) => (
-              <button
-                key={img.url}
-                type="button"
-                onClick={() => setCustomImageUrl(img.url)}
-                className={`flex items-center gap-2 rounded-xl border p-1.5 pr-3 text-xs font-medium transition cursor-pointer ${
-                  customImageUrl === img.url
-                    ? "border-emerald-500 bg-emerald-50 text-emerald-900 ring-2 ring-emerald-200"
-                    : "border-slate-200 bg-white text-slate-600"
-                }`}
-              >
-                <img src={img.url} alt={img.label} className="h-9 w-12 rounded-lg object-cover" />
-                {img.label}
-              </button>
-            ))}
-            {(customImageUrl.startsWith("/uploads/") || customImageUrl.startsWith("/api/media/")) && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500 bg-emerald-50 p-1.5 pr-3 text-xs font-semibold text-emerald-900">
-                <img src={customImageUrl} alt="Custom upload" className="h-9 w-12 rounded-lg object-cover" />
-                Your Uploaded Photo
+                    {properties.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.title} ({p.property_type === "flat" ? "Flat" : "Plot"} • {p.location} •
+                        ₹{p.price_lakhs}L)
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            ) : (
+              <div className="grid gap-3.5 rounded-2xl border border-slate-200 bg-[#f8faff] p-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Society / Project Name *
+                  </label>
+                  <input
+                    value={customSocietyName}
+                    onChange={(e) => setCustomSocietyName(e.target.value)}
+                    placeholder="e.g. Skyline Crest 2 BHK Residences"
+                    className="input-dark w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Category
+                  </label>
+                  <select
+                    value={customPropertyType}
+                    onChange={(e) => setCustomPropertyType(e.target.value as "flat" | "plot")}
+                    className="input-dark w-full px-3 py-2 text-sm"
+                  >
+                    <option value="flat">Residential Flat / Apartment</option>
+                    <option value="plot">NA Residential / Villa Plot</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Location / Corridor
+                  </label>
+                  <input
+                    value={customLocation}
+                    onChange={(e) => setCustomLocation(e.target.value)}
+                    placeholder="e.g. Wakad West, Pune"
+                    className="input-dark w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Area (sq.ft)
+                  </label>
+                  <input
+                    type="number"
+                    value={customAreaSqft}
+                    onChange={(e) => setCustomAreaSqft(e.target.value)}
+                    className="input-dark w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Starting Price (₹ Lakhs)
+                  </label>
+                  <input
+                    type="number"
+                    value={customPriceLakhs}
+                    onChange={(e) => setCustomPriceLakhs(e.target.value)}
+                    className="input-dark w-full px-3 py-2 text-sm"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-xs font-semibold text-slate-600">
+                    Key Highlights
+                  </label>
+                  <input
+                    value={customHighlights}
+                    onChange={(e) => setCustomHighlights(e.target.value)}
+                    className="input-dark w-full px-3 py-2 text-sm"
+                  />
+                </div>
               </div>
             )}
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                  Format
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#d6d3cb] bg-[#faf9f6] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setContentType("post")}
+                    className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
+                      contentType === "post"
+                        ? "bg-[#1f2022] text-white shadow-sm"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Camera className="h-3.5 w-3.5" /> Post
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setContentType("reel")}
+                    className={`flex items-center justify-center gap-1 rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
+                      contentType === "reel"
+                        ? "bg-[#1f2022] text-white shadow-sm"
+                        : "text-zinc-600 hover:text-zinc-900"
+                    }`}
+                  >
+                    <Video className="h-3.5 w-3.5" /> Reel
+                  </button>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                  Aspect Ratio
+                </label>
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-[#d6d3cb] bg-[#faf9f6] p-1">
+                  {(["1:1", "4:5"] as const).map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => setAspectRatio(r)}
+                      className={`rounded-lg py-2 text-xs font-semibold transition cursor-pointer ${
+                        aspectRatio === r
+                          ? "bg-[#1f2022] text-white shadow-sm"
+                          : "text-zinc-600 hover:text-zinc-900"
+                      }`}
+                    >
+                      {r === "1:1" ? "1:1 Square" : "4:5 Portrait"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                  Reel Music
+                </label>
+                {contentType === "reel" ? (
+                  <button
+                    type="button"
+                    onClick={() => setAudioMode((m) => (m === "ambient" ? "silent" : "ambient"))}
+                    className={`flex w-full items-center justify-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-semibold transition cursor-pointer ${
+                      audioMode === "ambient"
+                        ? "border-[#c3e4cf] bg-[#edf7f1] text-[#1f6e43]"
+                        : "border-[#d6d3cb] bg-[#faf9f6] text-zinc-500"
+                    }`}
+                  >
+                    {audioMode === "ambient" ? (
+                      <>
+                        <Volume2 className="h-3.5 w-3.5" /> Soft Lo-Fi Piano Chords
+                      </>
+                    ) : (
+                      <>
+                        <VolumeX className="h-3.5 w-3.5" /> Silent Reel
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <div className="flex h-[38px] items-center justify-center rounded-xl border border-[#e6e3dc] bg-[#faf9f6] text-xs text-zinc-400">
+                    Static Poster Mode
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                Poster Design Style
+              </label>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {DESIGN_STYLES.map((st) => (
+                  <button
+                    key={st.id}
+                    type="button"
+                    onClick={() => setTemplateStyle(st.id)}
+                    className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                      templateStyle === st.id
+                        ? "border-[#1f6e43] bg-[#edf7f1]/70 ring-2 ring-[#1f6e43]/15"
+                        : "border-[#e6e3dc] bg-white hover:border-zinc-300"
+                    }`}
+                  >
+                    <p
+                      className={`text-xs font-bold ${
+                        templateStyle === st.id ? "text-[#1f6e43]" : "text-zinc-900"
+                      }`}
+                    >
+                      {st.name}
+                    </p>
+                    <p className="mt-0.5 text-[11px] text-zinc-500">{st.desc}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Campaign Goal
+                </label>
+                <select
+                  value={goal}
+                  onChange={(e) => setGoal(e.target.value)}
+                  className="input-dark w-full px-3.5 py-2.5 text-sm"
+                >
+                  {GOALS.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Special Offer / Hook (Optional)
+                </label>
+                <input
+                  value={customOffer}
+                  onChange={(e) => setCustomOffer(e.target.value)}
+                  placeholder="e.g. Zero Floor-Rise + ₹51K Token"
+                  className="input-dark w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-3.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Custom Headline Override (Optional)
+                </label>
+                <input
+                  value={customHeadline}
+                  onChange={(e) => setCustomHeadline(e.target.value)}
+                  placeholder="Auto-written by Gemini AI if blank"
+                  className="input-dark w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Call-To-Action Badge
+                </label>
+                <input
+                  value={customCta}
+                  onChange={(e) => setCustomCta(e.target.value)}
+                  className="input-dark w-full px-3.5 py-2.5 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-zinc-500">
+                Creative Tone
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {TONES.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setTone(t)}
+                    className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                      tone === t
+                        ? "bg-[#1f2022] text-white shadow-sm"
+                        : "border border-[#d6d3cb] bg-[#faf9f6] text-zinc-600 hover:border-[#1f6e43]"
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-col justify-between space-y-5 rounded-2xl border border-[#e6e3dc] bg-[#faf9f6] p-5 lg:col-span-5">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h4 className="text-sm font-bold text-zinc-900">
+                    {contentType === "reel"
+                      ? `Select Multi-Photo Reel Scenes (${reelBgUrls.length} chosen)`
+                      : "Select Property Backdrop Photo"}
+                  </h4>
+                  <p className="text-xs text-zinc-500">
+                    {contentType === "reel"
+                      ? "Pick 1 to 4 scenes stitched cleanly into your H.264 MP4 reel"
+                      : "Choose a stock render or upload your real site photograph"}
+                  </p>
+                </div>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-semibold text-zinc-800 border border-[#d6d3cb] shadow-sm hover:border-[#1f6e43] hover:text-[#1f6e43] transition">
+                  {uploadingPhoto ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
+                  <span>Upload Photo</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePhotoUpload}
+                    disabled={uploadingPhoto}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-2">
+                {allPhotos.map((p) => {
+                  const isSelected =
+                    contentType === "reel"
+                      ? reelBgUrls.includes(p.url)
+                      : customImageUrl === p.url;
+                  const orderIdx = reelBgUrls.indexOf(p.url);
+                  return (
+                    <button
+                      key={p.url}
+                      type="button"
+                      onClick={() =>
+                        contentType === "reel" ? toggleReelPhoto(p.url) : setCustomImageUrl(p.url)
+                      }
+                      className={`group relative overflow-hidden rounded-xl border-2 text-left transition cursor-pointer ${
+                        isSelected
+                          ? "border-[#1f6e43] ring-2 ring-[#1f6e43]/20"
+                          : "border-[#e6e3dc] hover:border-zinc-300"
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.url} alt={p.label} className="h-24 w-full object-cover" />
+                      <div className="bg-white px-2.5 py-1.5">
+                        <p className="truncate text-[11px] font-semibold text-zinc-700">
+                          {p.label}
+                        </p>
+                      </div>
+                      {isSelected && (
+                        <span className="absolute right-2 top-2 inline-flex h-5 items-center rounded-full bg-[#1f6e43] px-2 text-[10px] font-bold text-white shadow">
+                          {contentType === "reel" ? `Scene ${orderIdx + 1}` : "Selected"}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGenerate}
+              disabled={generating}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1f2022] px-5 py-3.5 text-sm font-bold text-white shadow-sm hover:bg-[#313336] transition disabled:opacity-60 cursor-pointer"
+            >
+              {generating ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  {contentType === "reel"
+                    ? "Rendering H.264 Reel + Soft Piano Audio..."
+                    : "Designing High-Res Creative with Gemini..."}
+                </>
+              ) : (
+                <>
+                  <Sparkles className="h-4 w-4" />
+                  {contentType === "reel"
+                    ? "Generate Multi-Scene Instagram Reel"
+                    : "Generate Instagram Campaign Poster"}
+                </>
+              )}
+            </button>
           </div>
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-            <span>Tone:</span>
-            {["Trustworthy & Modern", "High-Urgency Offer", "Luxury Lifestyle"].map((t) => (
-              <button
-                key={t}
-                type="button"
-                onClick={() => setTone(t)}
-                className={`rounded-full px-3 py-1 border font-medium cursor-pointer ${
-                  tone === t
-                    ? "border-emerald-600 bg-emerald-600 text-white"
-                    : "border-slate-200 bg-slate-50 text-slate-600"
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-
-          <button
-            type="submit"
-            disabled={generating}
-            className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-emerald-600 disabled:opacity-60 cursor-pointer"
-          >
-            {generating ? (
-              <RefreshCw className="h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="h-4 w-4" />
-            )}
-            {generating
-              ? contentType === "reel"
-                ? "Rendering MP4 Reel..."
-                : "Generating JPEG Post..."
-              : `Generate ${contentType === "reel" ? "Reel (.mp4)" : "Post (.jpg)"} for Approval`}
-          </button>
-        </div>
-      </form>
+      </div>
 
       {/* Section 2: Approval Queue */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <Clock className="h-4 w-4 text-amber-600" />
-            2. Waiting for Your Approval ({pendingCampaigns.length})
-          </h2>
-          <span className="text-xs text-slate-500">
-            Edit any field & click Update Poster before approving.
-          </span>
+      <div className="card-modern p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+              <Layers className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                2. Pending Approval Queue ({pendingCampaigns.length})
+              </h3>
+              <p className="text-xs text-slate-500">
+                Edit copy, re-render poster preview, schedule, or publish straight to Instagram
+              </p>
+            </div>
+          </div>
+          <span className="pill-mint">Human-in-the-Loop Safety Gate</span>
         </div>
 
         {pendingCampaigns.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-emerald-300 bg-white p-8 text-center text-sm text-slate-500">
-            No Posts or Reels waiting for approval right now. Customize your details and generate one above!
+          <div className="mt-5 rounded-2xl border border-dashed border-slate-300 bg-[#f8faff] p-8 text-center">
+            <ImagePlus className="mx-auto h-8 w-8 text-slate-400" />
+            <p className="mt-2 text-sm font-semibold text-slate-700">
+              No drafts waiting for approval
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Generate a Post or Video Reel above to review and approve it here.
+            </p>
           </div>
         ) : (
-          <div className="space-y-4">
-            {pendingCampaigns.map((camp) => {
-              const scenes = parseScenes(camp.scenes_json);
-              const e = edits[camp.id] || {};
-              const titleVal = e.property_title ?? camp.property_title;
-              const headVal = e.headline ?? camp.headline;
-              const subVal = e.subheadline ?? camp.subheadline;
-              const ctaVal = e.cta ?? camp.cta;
-              const capVal = e.caption ?? camp.caption;
-
+          <div className="mt-5 space-y-6">
+            {pendingCampaigns.map((c) => {
+              const edit = getEditState(c);
+              const scenes = parseScenes(c.scenes_json);
+              const busy = actionId === c.id;
               return (
                 <div
-                  key={camp.id}
-                  className="grid grid-cols-1 gap-6 rounded-2xl border-2 border-emerald-300 bg-white p-5 lg:grid-cols-12 shadow-xs"
+                  key={c.id}
+                  className="grid gap-6 rounded-2xl border border-slate-200 bg-[#fbfcff] p-5 lg:grid-cols-12"
                 >
-                  {/* Visual / Reel Preview */}
-                  <div className="lg:col-span-4 flex flex-col items-center justify-center">
-                    {camp.content_type === "reel" ? (
-                      <ReelPlayer campaign={camp} />
+                  <div className="space-y-3 lg:col-span-5">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#f3f1ea] px-2.5 py-1 text-[11px] font-bold text-[#5c4f24]">
+                        {c.content_type === "reel" ? (
+                          <Film className="h-3 w-3" />
+                        ) : (
+                          <Camera className="h-3 w-3" />
+                        )}
+                        {c.content_type.toUpperCase()} •{" "}
+                        {c.ai_source === "gemini" ? "Gemini AI" : "Studio Template"}
+                      </span>
+                      <span className="text-xs font-medium text-slate-500">
+                        Best time: {c.best_time}
+                      </span>
+                    </div>
+
+                    {c.content_type === "reel" ? (
+                      <ReelPlayer campaign={c} />
                     ) : (
-                      <div className="space-y-3 w-full max-w-[300px]">
+                      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img
-                          src={camp.media_url}
-                          alt={camp.headline}
-                          className="w-full aspect-square rounded-2xl border border-emerald-200 object-cover shadow-sm"
+                          src={c.media_url}
+                          alt={c.headline}
+                          className="max-h-[420px] w-full object-contain"
                         />
-                        <a
-                          href={camp.media_url}
-                          download={`instagram-post-${camp.id}.jpg`}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                        >
-                          <Download className="h-3.5 w-3.5" /> Download Post (.jpg)
-                        </a>
+                      </div>
+                    )}
+
+                    {c.content_type === "reel" && scenes.length > 0 && (
+                      <div className="rounded-xl border border-[#e6e3dc] bg-white p-3 space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-bold text-zinc-700">
+                          <span className="flex items-center gap-1">
+                            <Music2 className="h-3.5 w-3.5 text-[#1f6e43]" />
+                            {c.audio_vibe || "Soft Lo-Fi Piano Chords"}
+                          </span>
+                          <span className="text-zinc-400">{scenes.length} Scenes</span>
+                        </div>
+                        {scenes.map((sc) => (
+                          <div
+                            key={sc.sceneNumber}
+                            className="rounded-lg bg-[#faf9f6] px-2.5 py-1.5 text-[11px] text-zinc-600"
+                          >
+                            <span className="font-bold text-[#5c4f24]">
+                              S{sc.sceneNumber} ({sc.durationSec}):
+                            </span>{" "}
+                            {sc.overlayText}
+                          </div>
+                        ))}
                       </div>
                     )}
                   </div>
 
-                  {/* Live Customizer & Approval Actions */}
-                  <div className="lg:col-span-8 flex flex-col justify-between space-y-4">
+                  <div className="flex flex-col justify-between space-y-4 lg:col-span-7">
                     <div className="space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-800">
-                            Waiting Approval
-                          </span>
-                          <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
-                            {camp.content_type.toUpperCase()} • {camp.property_type.toUpperCase()}
-                          </span>
-                          <span className="text-xs text-slate-500">{camp.best_time}</span>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(camp.id)}
-                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="grid gap-3 sm:grid-cols-2">
                         <div>
-                          <label className="text-[11px] font-semibold text-slate-600">
-                            Society / Project Name
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            Society Name
                           </label>
                           <input
-                            value={titleVal}
-                            onChange={(ev) =>
-                              setEdits((p) => ({
-                                ...p,
-                                [camp.id]: { ...p[camp.id], property_title: ev.target.value },
-                              }))
-                            }
-                            className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium"
+                            value={edit.property_title}
+                            onChange={(e) => updateEditField(c, "property_title", e.target.value)}
+                            className="input-dark w-full px-3 py-2 text-sm font-medium"
                           />
                         </div>
                         <div>
-                          <label className="text-[11px] font-semibold text-slate-600">
-                            Poster Headline
+                          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            CTA Button Text
                           </label>
                           <input
-                            value={headVal}
-                            onChange={(ev) =>
-                              setEdits((p) => ({
-                                ...p,
-                                [camp.id]: { ...p[camp.id], headline: ev.target.value },
-                              }))
-                            }
-                            className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-semibold text-slate-600">
-                            Subheadline
-                          </label>
-                          <input
-                            value={subVal}
-                            onChange={(ev) =>
-                              setEdits((p) => ({
-                                ...p,
-                                [camp.id]: { ...p[camp.id], subheadline: ev.target.value },
-                              }))
-                            }
-                            className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                          />
-                        </div>
-                        <div>
-                          <label className="text-[11px] font-semibold text-slate-600">
-                            Call-to-Action Button Text
-                          </label>
-                          <input
-                            value={ctaVal}
-                            onChange={(ev) =>
-                              setEdits((p) => ({
-                                ...p,
-                                [camp.id]: { ...p[camp.id], cta: ev.target.value },
-                              }))
-                            }
-                            className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                            value={edit.cta}
+                            onChange={(e) => updateEditField(c, "cta", e.target.value)}
+                            className="input-dark w-full px-3 py-2 text-sm font-medium"
                           />
                         </div>
                       </div>
-
-                      <button
-                        type="button"
-                        disabled={busyId === camp.id}
-                        onClick={() => handleAction(camp, "re_render")}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" /> Update Poster Preview With My Edits
-                      </button>
 
                       <div>
-                        <label className="text-xs font-semibold text-slate-600">
-                          Instagram Caption
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Poster Headline
                         </label>
+                        <input
+                          value={edit.headline}
+                          onChange={(e) => updateEditField(c, "headline", e.target.value)}
+                          className="input-dark w-full px-3 py-2 text-sm font-semibold"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                          Subheadline
+                        </label>
+                        <input
+                          value={edit.subheadline}
+                          onChange={(e) => updateEditField(c, "subheadline", e.target.value)}
+                          className="input-dark w-full px-3 py-2 text-sm"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="mb-1 flex items-center justify-between">
+                          <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                            Instagram Caption
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyCaption(c)}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1f6e43] hover:underline cursor-pointer"
+                          >
+                            <Copy className="h-3 w-3" />
+                            {copiedId === c.id ? "Copied!" : "Copy Caption & Tags"}
+                          </button>
+                        </div>
                         <textarea
                           rows={3}
-                          value={capVal}
-                          onChange={(ev) =>
-                            setEdits((p) => ({
-                              ...p,
-                              [camp.id]: { ...p[camp.id], caption: ev.target.value },
-                            }))
-                          }
-                          className="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-sm text-slate-800"
+                          value={edit.caption}
+                          onChange={(e) => updateEditField(c, "caption", e.target.value)}
+                          className="input-dark w-full px-3 py-2 text-xs leading-relaxed"
                         />
-                        <p className="mt-1 text-xs text-emerald-700">{camp.hashtags}</p>
+                        <p className="mt-1 flex items-center gap-1 text-[11px] text-[#5c4f24]">
+                          <Hash className="h-3 w-3" />
+                          <span className="truncate">{c.hashtags}</span>
+                        </p>
                       </div>
-
-                      {scenes.length > 0 && (
-                        <div className="rounded-xl bg-emerald-50/70 p-3 space-y-1.5 border border-emerald-100">
-                          <p className="text-xs font-semibold text-emerald-900">
-                            Reel Storyboard ({camp.audio_vibe})
-                          </p>
-                          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                            {scenes.map((s) => (
-                              <div
-                                key={s.sceneNumber}
-                                className="rounded-lg border border-emerald-100 bg-white p-2 text-xs"
-                              >
-                                <span className="font-semibold text-emerald-700">
-                                  {s.durationSec}:
-                                </span>{" "}
-                                <span className="text-slate-700">{s.overlayText}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
                     </div>
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-t border-emerald-100 pt-3">
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="datetime-local"
-                          value={scheduleInputs[camp.id] || ""}
-                          onChange={(ev) =>
-                            setScheduleInputs((prev) => ({ ...prev, [camp.id]: ev.target.value }))
-                          }
-                          className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs text-slate-700"
-                        />
+                    <div className="space-y-3 border-t border-slate-200 pt-4">
+                      <div className="flex flex-wrap items-center gap-2.5">
                         <button
                           type="button"
-                          disabled={busyId === camp.id}
-                          onClick={() => handleAction(camp, "approve_schedule")}
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                          disabled={busy}
+                          onClick={() => handleCampaignAction(c, "re_render")}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 transition disabled:opacity-50 cursor-pointer"
                         >
-                          <Clock className="h-3.5 w-3.5" /> Approve & Schedule
+                          <RefreshCw className="h-3.5 w-3.5" /> Update Poster Preview With My Edits
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleCampaignAction(c, "reject")}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition disabled:opacity-50 cursor-pointer"
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> Reject
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleDelete(c.id)}
+                          className="ml-auto inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-slate-400 hover:bg-rose-50 hover:text-rose-600 transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Delete
                         </button>
                       </div>
 
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-col gap-2.5 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Clock className="h-4 w-4 text-[#1f6e43]" />
+                          <input
+                            type="datetime-local"
+                            value={edit.scheduledAt}
+                            onChange={(e) => updateEditField(c, "scheduledAt", e.target.value)}
+                            className="input-dark px-2.5 py-1.5 text-xs"
+                          />
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleCampaignAction(c, "approve_schedule")}
+                            className="rounded-xl border border-[#c3e4cf] bg-[#edf7f1] px-3 py-2 text-xs font-bold text-[#1f6e43] hover:bg-[#dff1e6] transition disabled:opacity-50 cursor-pointer"
+                          >
+                            Approve &amp; Schedule
+                          </button>
+                        </div>
+
                         <button
                           type="button"
-                          disabled={busyId === camp.id}
-                          onClick={() => handleAction(camp, "reject")}
-                          className="inline-flex items-center gap-1 rounded-xl border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-100 cursor-pointer"
+                          disabled={busy}
+                          onClick={() => handleCampaignAction(c, "approve_publish")}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1f6e43] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#195936] transition disabled:opacity-50 cursor-pointer"
                         >
-                          <XCircle className="h-3.5 w-3.5 text-rose-500" /> Reject
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === camp.id}
-                          onClick={() => handleAction(camp, "approve_publish")}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 shadow-xs cursor-pointer"
-                        >
-                          <Send className="h-3.5 w-3.5" />
-                          {busyId === camp.id ? "Uploading..." : "Approve & Auto-Upload Now"}
+                          {busy ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Send className="h-3.5 w-3.5" />
+                          )}
+                          Approve &amp; Auto-Upload Now
                         </button>
                       </div>
                     </div>
@@ -1016,134 +1196,133 @@ export function ContentStudioTab({
         )}
       </div>
 
-      {/* Section 3: Scheduled, Failed & Published History WITH Visual Thumbnails */}
-      {queueOrPublished.length > 0 && (
-        <div className="rounded-2xl border border-emerald-100 bg-white overflow-hidden">
-          <div className="border-b border-emerald-100 px-5 py-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">
-              3. Scheduled, Failed & Published Instagram History
-            </h2>
-            <div className="flex items-center gap-3">
-              <button
-                onClick={syncLiveInsights}
-                disabled={syncingInsights}
-                className="text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className={`h-3 w-3 ${syncingInsights ? "animate-spin" : ""}`} />
-                {syncingInsights ? "Syncing IG Metrics..." : "Sync Live IG Metrics"}
-              </button>
-              <button
-                onClick={onRefresh}
-                className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
-              >
-                <RefreshCw className="h-3 w-3" /> Check Scheduled Queue
-              </button>
-            </div>
+      {/* Section 3: Scheduled / Published History */}
+      <div className="card-modern p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-900">
+              3. Published &amp; Scheduled Campaigns ({queueOrPublished.length})
+            </h3>
+            <p className="text-xs text-slate-500">
+              Manage published campaigns and view live Instagram permalinks
+            </p>
           </div>
-          <div className="divide-y divide-slate-100">
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-[#f8faff] px-3 py-1.5 text-xs font-semibold text-slate-700 hover:border-indigo-300 transition cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Check Queue
+          </button>
+        </div>
+
+        {queueOrPublished.length === 0 ? (
+          <p className="mt-4 text-sm text-slate-500">
+            No scheduled or published Instagram campaigns yet.
+          </p>
+        ) : (
+          <div className="mt-5 grid gap-4 md:grid-cols-2">
             {queueOrPublished.map((c) => {
-              const previewThumb =
-                c.media_url.startsWith("/api/media/") || c.media_url.endsWith(".png") || c.media_url.endsWith(".jpg")
-                  ? c.media_url
-                  : c.bg_image_url ||
-                    (c.property_type === "plot" ? "/images/plot-modern.jpg" : "/images/flat-modern.jpg");
-
+              const busy = actionId === c.id;
               return (
-                <div key={c.id} className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 text-sm">
-                  <div className="flex items-center gap-3.5 min-w-0">
-                    {/* Visual Thumbnail / Video Preview */}
-                    {c.content_type === "reel" && c.video_url?.endsWith(".mp4") ? (
-                      <video
-                        src={c.video_url}
-                        poster={previewThumb}
-                        controls
-                        className="h-16 w-12 rounded-lg border border-emerald-200 bg-black object-cover shrink-0"
-                      />
-                    ) : (
-                      <img
-                        src={previewThumb}
-                        alt={c.property_title}
-                        className="h-14 w-14 rounded-lg border border-emerald-200 object-cover shrink-0"
-                      />
-                    )}
-
-                    <div className="min-w-0 space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        {c.status === "published" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
-                            <CheckCircle2 className="h-3 w-3" /> Published ({c.publish_mode?.toUpperCase()})
-                          </span>
-                        )}
-                        {c.status === "approved" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2 py-0.5 text-[11px] font-semibold text-teal-800">
-                            <Clock className="h-3 w-3" /> Scheduled
-                          </span>
-                        )}
-                        {c.status === "failed" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800">
-                            <AlertTriangle className="h-3 w-3" /> Upload Failed
-                          </span>
-                        )}
-                        {c.status === "rejected" && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700">
-                            <XCircle className="h-3 w-3" /> Rejected
-                          </span>
-                        )}
-                        <span className="font-semibold text-slate-900 truncate">
-                          [{c.content_type.toUpperCase()}] {c.property_title} — {c.headline}
-                        </span>
-                      </div>
-
-                      <p className="text-xs text-slate-500 break-words">
-                        {c.status === "published"
-                          ? `IG Media ID: ${c.ig_media_id}${
-                              c.publish_mode === "live"
-                                ? ` • Reach: ${c.ig_reach || 0} • Likes: ${c.ig_likes || 0} • Comments: ${c.ig_comments || 0}`
-                                : ""
-                            }`
-                          : c.status === "approved"
-                          ? `Scheduled for ${c.scheduled_at ? new Date(c.scheduled_at).toLocaleString() : "soon"}`
-                          : c.status === "failed"
-                          ? c.error_message || "Upload failed — click Retry to convert & upload."
-                          : "Rejected by user"}
-                      </p>
-                    </div>
+                <div
+                  key={c.id}
+                  className="flex gap-4 rounded-2xl border border-slate-200 bg-[#fbfcff] p-4"
+                >
+                  <div className="h-24 w-24 flex-shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={c.media_url}
+                      alt={c.headline}
+                      className="h-full w-full object-cover"
+                    />
                   </div>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="truncate text-sm font-bold text-slate-900">
+                          {c.property_title}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">{c.headline}</p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          c.status === "published"
+                            ? "bg-[#edf7f1] text-[#1f6e43] border border-[#c3e4cf]"
+                            : c.status === "approved"
+                            ? "bg-[#f3f1ea] text-[#5c4f24] border border-[#dfd9c8]"
+                            : c.status === "failed"
+                            ? "bg-rose-50 text-rose-700 border border-rose-200"
+                            : "bg-zinc-100 text-zinc-600 border border-zinc-200"
+                        }`}
+                      >
+                        {c.status === "published"
+                          ? c.publish_mode === "live"
+                            ? "Live on IG"
+                            : "Preview Published"
+                          : c.status}
+                      </span>
+                    </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
-                    {c.status === "published" && c.ig_permalink && (
-                      <a
-                        href={c.ig_permalink}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
-                      >
-                        View on IG <ExternalLink className="h-3 w-3" />
-                      </a>
+                    {c.error_message && (
+                      <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] font-medium text-rose-700 border border-rose-200">
+                        {c.error_message}
+                      </p>
                     )}
-                    {(c.status === "approved" || c.status === "failed") && (
+
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-600">
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#1f6e43]">
+                        <TrendingUp className="h-3.5 w-3.5" /> {(c.ig_reach || 0).toLocaleString()}{" "}
+                        Reach
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Heart className="h-3.5 w-3.5 text-[#7c6a2b]" /> {c.ig_likes ?? 0}
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <MessageCircle className="h-3.5 w-3.5 text-zinc-600" />{" "}
+                        {c.ig_comments ?? 0}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {c.ig_permalink && (
+                        <a
+                          href={c.ig_permalink}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#c3e4cf] bg-[#edf7f1] px-2.5 py-1 text-[11px] font-bold text-[#1f6e43] hover:bg-[#dff1e6]"
+                        >
+                          <CheckCircle2 className="h-3 w-3" /> View on IG{" "}
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {(c.status === "failed" || c.status === "approved") && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => handleCampaignAction(c, "approve_publish")}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#1f2022] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#313336] disabled:opacity-50 cursor-pointer"
+                        >
+                          <Send className="h-3 w-3" />{" "}
+                          {c.status === "failed" ? "Retry Upload" : "Upload Now"}
+                        </button>
+                      )}
                       <button
-                        disabled={busyId === c.id}
-                        onClick={() => handleAction(c, "approve_publish")}
-                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 cursor-pointer"
+                        type="button"
+                        disabled={busy}
+                        onClick={() => handleDelete(c.id)}
+                        className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                       >
-                        <RefreshCw className={`h-3 w-3 ${busyId === c.id ? "animate-spin" : ""}`} />
-                        {busyId === c.id ? "Retrying..." : c.status === "failed" ? "Retry Upload" : "Upload Now"}
+                        <Trash2 className="h-3 w-3" /> Remove
                       </button>
-                    )}
-                    <button
-                      onClick={() => handleDelete(c.id)}
-                      className="rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:text-rose-600 cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    </div>
                   </div>
                 </div>
               );
             })}
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }

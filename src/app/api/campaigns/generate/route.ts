@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { getDb, getSettings, type PropertyRecord } from "@/lib/db";
+import { getDb, getSettings, type CampaignRecord, type PropertyRecord } from "@/lib/db";
 import { generateCampaignContent } from "@/lib/gemini";
 import { renderCampaignMedia } from "@/lib/media-render";
 
@@ -31,8 +31,8 @@ export async function POST(req: Request) {
     customOffer?: string;
   };
 
-  const db = getDb();
-  const settings = getSettings(user.id);
+  const db = await getDb();
+  const settings = await getSettings(user.id);
 
   let property: PropertyRecord | undefined;
 
@@ -54,15 +54,15 @@ export async function POST(req: Request) {
       created_at: new Date().toISOString(),
     };
   } else {
-    property = (
-      body.propertyId
-        ? db
-            .prepare("SELECT * FROM properties WHERE id = ? AND user_id = ?")
-            .get(body.propertyId, user.id)
-        : db
-            .prepare("SELECT * FROM properties WHERE user_id = ? ORDER BY id ASC LIMIT 1")
-            .get(user.id)
-    ) as PropertyRecord | undefined;
+    property = body.propertyId
+      ? await db.queryOne<PropertyRecord>(
+          "SELECT * FROM properties WHERE id = ? AND user_id = ?",
+          [body.propertyId, user.id]
+        )
+      : await db.queryOne<PropertyRecord>(
+          "SELECT * FROM properties WHERE user_id = ? ORDER BY id ASC LIMIT 1",
+          [user.id]
+        );
   }
 
   if (!property) {
@@ -76,7 +76,7 @@ export async function POST(req: Request) {
   const goal = body.goal?.trim() || "Book Weekend Site Visits";
   const tone = body.tone?.trim() || "Trustworthy & Modern";
   const customOffer = body.customOffer?.trim() || "";
-  const includeContact = body.includeContact !== false;
+  const includeContact = false;
   const templateStyle = body.templateStyle || "modern_mint";
   const aspectRatio = contentType === "reel" ? "9:16" : body.aspectRatio === "4:5" ? "4:5" : "1:1";
   const audioMode = body.audioMode === "silent" ? "silent" : "ambient";
@@ -124,16 +124,14 @@ export async function POST(req: Request) {
     scenes: generated.scenes,
   });
 
-  const res = db
-    .prepare(
-      `INSERT INTO campaigns (
-        user_id, property_id, property_title, property_type, content_type, goal,
-        headline, subheadline, spec_badge, hook, caption, hashtags, cta,
-        best_time, audio_vibe, scenes_json, media_url, bg_image_url, video_url,
-        include_contact, template_style, aspect_ratio, status, ai_source
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?)`
-    )
-    .run(
+  const newId = await db.insertReturningId(
+    `INSERT INTO campaigns (
+      user_id, property_id, property_title, property_type, content_type, goal,
+      headline, subheadline, spec_badge, hook, caption, hashtags, cta,
+      best_time, audio_vibe, scenes_json, media_url, bg_image_url, video_url,
+      include_contact, template_style, aspect_ratio, status, ai_source
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', ?)`,
+    [
       user.id,
       property.id || null,
       property.title,
@@ -148,7 +146,9 @@ export async function POST(req: Request) {
       generated.hashtags,
       finalCta,
       generated.bestTime,
-      audioMode === "ambient" && contentType === "reel" ? "Warm Ambient Pad + Transitions" : generated.audioVibe,
+      audioMode === "ambient" && contentType === "reel"
+        ? "Warm Ambient Pad + Transitions"
+        : generated.audioVibe,
       JSON.stringify(generated.scenes),
       rendered.mediaUrl,
       bgImageUrl,
@@ -156,9 +156,10 @@ export async function POST(req: Request) {
       includeContact ? 1 : 0,
       templateStyle,
       aspectRatio,
-      generated.aiSource
-    );
+      generated.aiSource,
+    ]
+  );
 
-  const created = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(res.lastInsertRowid);
+  const created = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [newId]);
   return NextResponse.json({ campaign: created }, { status: 201 });
 }

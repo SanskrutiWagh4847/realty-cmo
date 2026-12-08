@@ -1,4 +1,4 @@
-export type TabId = "overview" | "studio" | "sales" | "predict" | "chat" | "setup";
+export type TabId = "overview" | "studio" | "ig_live" | "sales" | "predict" | "chat" | "setup";
 
 export interface AuthUser {
   id: number;
@@ -89,6 +89,10 @@ export interface MonthlyAgg {
   siteVisits: number;
   igReach: number;
   igPostsCount: number;
+  trackedPostReach?: number;
+  trackedPostLikes?: number;
+  trackedPostComments?: number;
+  trackedCampaignsCount?: number;
 }
 
 export interface DocumentItem {
@@ -101,6 +105,13 @@ export interface DocumentItem {
   scan_findings_json: string;
   extracted_text: string;
   created_at: string;
+}
+
+export interface RagCitationItem {
+  title: string;
+  sourceType: "document" | "property" | "sales" | "campaign";
+  score: number;
+  snippet: string;
 }
 
 export interface ChatItem {
@@ -123,7 +134,6 @@ export interface SettingsData {
   integrations: {
     database: string;
     geminiConfigured: boolean;
-    geminiKeyMasked?: string | null;
     geminiModel: string;
     meta: { configured: boolean; reason?: string };
   };

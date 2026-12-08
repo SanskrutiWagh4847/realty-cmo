@@ -7,45 +7,48 @@ import sys
 import tempfile
 import textwrap
 import wave
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 
 THEMES = {
     "modern_mint": {
-        "grad_rgb": (15, 23, 42),       # Deep Architectural Slate
-        "pill_bg": (5, 150, 105, 255),
+        "grad_rgb": (10, 18, 34),       # Deep Architectural Navy-Slate
+        "pill_bg": (5, 150, 105, 245),
         "pill_fg": (255, 255, 255, 255),
         "accent": (110, 231, 183, 255),
         "badge_bg": (6, 78, 59, 235),
         "badge_border": (52, 211, 153, 255),
-        "chip_bg": (15, 23, 42, 215),
+        "chip_bg": (15, 23, 42, 220),
         "chip_fg": (236, 253, 245, 255),
         "cta_bg": (16, 185, 129, 255),
         "cta_fg": (255, 255, 255, 255),
+        "frame_border": (110, 231, 183, 75),
     },
     "luxury_dark": {
-        "grad_rgb": (17, 24, 39),
-        "pill_bg": (217, 119, 6, 255),
-        "pill_fg": (255, 255, 255, 255),
+        "grad_rgb": (14, 16, 24),
+        "pill_bg": (180, 83, 9, 245),
+        "pill_fg": (255, 251, 235, 255),
         "accent": (252, 211, 77, 255),
-        "badge_bg": (15, 23, 42, 235),
+        "badge_bg": (17, 24, 39, 238),
         "badge_border": (251, 191, 36, 255),
-        "chip_bg": (17, 24, 39, 220),
+        "chip_bg": (17, 24, 39, 225),
         "chip_fg": (254, 243, 199, 255),
-        "cta_bg": (251, 191, 36, 255),
+        "cta_bg": (245, 158, 11, 255),
         "cta_fg": (15, 23, 42, 255),
+        "frame_border": (251, 191, 36, 80),
     },
     "bold_offer": {
-        "grad_rgb": (6, 78, 59),
-        "pill_bg": (244, 63, 94, 255),
+        "grad_rgb": (4, 47, 46),
+        "pill_bg": (225, 29, 72, 245),
         "pill_fg": (255, 255, 255, 255),
         "accent": (167, 243, 208, 255),
-        "badge_bg": (2, 44, 34, 235),
+        "badge_bg": (2, 44, 34, 238),
         "badge_border": (110, 231, 183, 255),
-        "chip_bg": (2, 44, 34, 220),
+        "chip_bg": (2, 44, 34, 225),
         "chip_fg": (255, 255, 255, 255),
         "cta_bg": (255, 255, 255, 255),
         "cta_fg": (6, 78, 59, 255),
+        "frame_border": (167, 243, 208, 85),
     },
 }
 
@@ -81,7 +84,6 @@ def load_font(size: int, bold: bool = False):
 
 
 def safe_text(s: str) -> str:
-    # Fix any accidental mojibake and normalize symbols so Windows TTF fonts always render cleanly
     cleaned = (s or "").strip()
     cleaned = (
         cleaned.replace("\u20b9", "Rs. ")
@@ -100,11 +102,32 @@ def text_width(draw: ImageDraw.ImageDraw, txt: str, font) -> int:
     return max(0, int(bbox[2] - bbox[0]))
 
 
+def draw_text_with_shadow(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[int, int],
+    txt: str,
+    font,
+    fill,
+    shadow_fill=(0, 0, 0, 170),
+    offset: tuple[int, int] = (2, 3),
+):
+    x, y = xy
+    draw.text((x + offset[0], y + offset[1]), txt, font=font, fill=shadow_fill)
+    draw.text((x, y), txt, font=font, fill=fill)
+
+
 def draw_rounded_rect_alpha(base_rgba: Image.Image, xy, radius: int, fill, outline=None, width: int = 1) -> Image.Image:
     layer = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
     d = ImageDraw.Draw(layer)
     d.rounded_rectangle(xy, radius=radius, fill=fill, outline=outline, width=width)
     return Image.alpha_composite(base_rgba, layer)
+
+
+def enhance_photo(photo: Image.Image) -> Image.Image:
+    photo = ImageEnhance.Contrast(photo).enhance(1.06)
+    photo = ImageEnhance.Color(photo).enhance(1.08)
+    photo = ImageEnhance.Sharpness(photo).enhance(1.1)
+    return photo
 
 
 def render_split_card(
@@ -120,74 +143,267 @@ def render_split_card(
     cta: str,
     highlights: list[str],
 ) -> Image.Image:
-    photo_h = int(height * 0.52)
+    photo_h = int(height * 0.50)
     if bg_path and os.path.exists(bg_path):
         photo = ImageOps.fit(Image.open(bg_path).convert("RGB"), (width, photo_h), method=Image.Resampling.LANCZOS)
+        photo = enhance_photo(photo)
     else:
         photo = Image.new("RGB", (width, photo_h), (15, 23, 42))
 
+    # Subtle top gradient on photo so tag pill pops
+    photo_rgba = photo.convert("RGBA")
+    top_grad = Image.new("RGBA", (width, photo_h), (0, 0, 0, 0))
+    tg_draw = ImageDraw.Draw(top_grad)
+    for y in range(min(180, photo_h)):
+        a = int(145 * (1 - y / 180))
+        tg_draw.line([(0, y), (width, y)], fill=(10, 18, 34, a))
+    photo_rgba = Image.alpha_composite(photo_rgba, top_grad)
+
     canvas = Image.new("RGBA", (width, height), (248, 250, 252, 255))
-    canvas.paste(photo, (0, 0))
+    canvas.paste(photo_rgba.convert("RGB"), (0, 0))
 
     margin = 64
-    f_tag = load_font(22, bold=True)
-    f_brand = load_font(24, bold=True)
-    f_title = load_font(36, bold=True)
-    f_badge = load_font(25, bold=True)
-    f_head = load_font(46, bold=True)
-    f_sub = load_font(27, bold=False)
-    f_chip = load_font(20, bold=True)
-    f_cta = load_font(28, bold=True)
+    f_tag = load_font(21, bold=True)
+    f_brand = load_font(22, bold=True)
+    f_title = load_font(34, bold=True)
+    f_badge = load_font(23, bold=True)
+    f_head = load_font(44, bold=True)
+    f_sub = load_font(26, bold=False)
+    f_chip = load_font(19, bold=True)
+    f_cta = load_font(26, bold=True)
 
-    # Top pill on photo (composited cleanly)
     tmp_draw = ImageDraw.Draw(canvas)
     tag_txt = safe_text(tag_label)
-    tag_w = max(240, text_width(tmp_draw, tag_txt, f_tag) + 56)
-    canvas = draw_rounded_rect_alpha(canvas, [margin, 44, margin + tag_w, 96], 26, fill=(5, 150, 105, 240))
+    tag_w = max(230, text_width(tmp_draw, tag_txt, f_tag) + 52)
+    canvas = draw_rounded_rect_alpha(canvas, [margin, 40, margin + tag_w, 90], 25, fill=(5, 150, 105, 240))
 
-    # Bottom white card
-    card_top = photo_h - 36
-    canvas = draw_rounded_rect_alpha(canvas, [0, card_top, width, height], 36, fill=(255, 255, 255, 255))
+    # Crisp architectural white bottom card with emerald accent strip
+    card_top = photo_h - 34
+    canvas = draw_rounded_rect_alpha(canvas, [0, card_top, width, height], 34, fill=(255, 255, 255, 255))
 
     draw = ImageDraw.Draw(canvas)
-    draw.text((margin + 28, 56), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
+    draw.text((margin + 26, 52), tag_txt, font=f_tag, fill=(255, 255, 255, 255))
 
-    draw.text((margin, card_top + 32), safe_text(brand_line)[:50], font=f_brand, fill=(5, 150, 105, 255))
-    draw.text((margin, card_top + 66), safe_text(property_title)[:36], font=f_title, fill=(15, 23, 42, 255))
+    # Accent vertical bar beside header
+    draw.rounded_rectangle([margin, card_top + 32, margin + 8, card_top + 104], radius=4, fill=(16, 185, 129, 255))
+    draw.text((margin + 22, card_top + 30), safe_text(brand_line)[:52], font=f_brand, fill=(5, 150, 105, 255))
+    draw.text((margin + 22, card_top + 62), safe_text(property_title)[:36], font=f_title, fill=(15, 23, 42, 255))
 
     head_lines = textwrap.wrap(safe_text(headline), width=28)[:2]
-    y_cursor = card_top + 120
+    y_cursor = card_top + 122
     for line in head_lines:
         draw.text((margin, y_cursor), line, font=f_head, fill=(15, 23, 42, 255))
-        y_cursor += 56
+        y_cursor += 54
 
-    draw.text((margin, y_cursor + 6), safe_text(spec_badge)[:54], font=f_badge, fill=(5, 150, 105, 255))
-    y_cursor += 48
+    spec_txt = safe_text(spec_badge)[:54]
+    spec_w = min(width - 2 * margin, text_width(draw, spec_txt, f_badge) + 34)
+    draw.rounded_rectangle(
+        [margin, y_cursor + 6, margin + spec_w, y_cursor + 48],
+        radius=12,
+        fill=(236, 253, 245, 255),
+        outline=(110, 231, 183, 255),
+        width=2,
+    )
+    draw.text((margin + 17, y_cursor + 14), spec_txt, font=f_badge, fill=(6, 95, 70, 255))
+    y_cursor += 64
 
     sub_lines = textwrap.wrap(safe_text(subheadline), width=46)[:2]
     for line in sub_lines:
         draw.text((margin, y_cursor), line, font=f_sub, fill=(71, 85, 105, 255))
-        y_cursor += 36
+        y_cursor += 35
 
-    # Amenity chips (solid mint tint + dark emerald text)
-    chip_y = y_cursor + 12
+    chip_y = y_cursor + 10
     cur_x = margin
-    for chip in highlights[:3]:
-        txt = safe_text(chip)[:20]
-        if not txt:
-            continue
-        cw = text_width(draw, txt, f_chip) + 34
-        if cur_x + cw > width - margin:
-            break
-        draw.rounded_rectangle([cur_x, chip_y, cur_x + cw, chip_y + 38], radius=19, fill=(236, 253, 245, 255), outline=(110, 231, 183, 255), width=2)
-        draw.text((cur_x + 17, chip_y + 7), txt, font=f_chip, fill=(6, 95, 70, 255))
-        cur_x += cw + 10
+    if chip_y < height - 155:
+        for chip in highlights[:3]:
+            txt = safe_text(chip)[:20]
+            if not txt:
+                continue
+            cw = text_width(draw, txt, f_chip) + 30
+            if cur_x + cw > width - margin:
+                break
+            draw.rounded_rectangle(
+                [cur_x, chip_y, cur_x + cw, chip_y + 36],
+                radius=18,
+                fill=(241, 245, 249, 255),
+                outline=(203, 213, 225, 255),
+                width=1,
+            )
+            draw.text((cur_x + 15, chip_y + 7), txt, font=f_chip, fill=(30, 41, 59, 255))
+            cur_x += cw + 10
 
-    cta_y = height - 122
-    draw.rounded_rectangle([margin, cta_y, width - margin, cta_y + 82], radius=18, fill=(15, 23, 42, 255))
-    draw.text((margin + 28, cta_y + 23), safe_text(cta)[:44], font=f_cta, fill=(255, 255, 255, 255))
+    cta_y = height - 116
+    draw.rounded_rectangle([margin, cta_y, width - margin, cta_y + 78], radius=18, fill=(15, 23, 42, 255))
+    draw.text((margin + 28, cta_y + 22), f"{safe_text(cta)[:42]}  ->", font=f_cta, fill=(255, 255, 255, 255))
 
     return canvas.convert("RGB")
+
+
+def build_background_layer(width: int, height: int, bg_path: str, theme: dict) -> Image.Image:
+    gr, gg, gb = theme["grad_rgb"]
+    if bg_path and os.path.exists(bg_path):
+        base = Image.open(bg_path).convert("RGB")
+        base = ImageOps.fit(base, (width, height), method=Image.Resampling.LANCZOS)
+        base = enhance_photo(base)
+    else:
+        base = Image.new("RGB", (width, height), (gr, gg, gb))
+
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ov_draw = ImageDraw.Draw(overlay)
+    for y in range(height):
+        ratio = y / height
+        if ratio < 0.24:
+            alpha = int(175 - ratio * 220)
+        elif ratio < 0.44:
+            alpha = 105
+        else:
+            alpha = int(105 + (ratio - 0.44) * 245)
+        alpha = max(80, min(244, alpha))
+        ov_draw.line([(0, y), (width, y)], fill=(gr, gg, gb, alpha))
+
+    return Image.alpha_composite(base.convert("RGBA"), overlay)
+
+
+def build_foreground_overlay(
+    width: int,
+    height: int,
+    tag_label: str,
+    brand_line: str,
+    property_title: str,
+    spec_badge: str,
+    headline: str,
+    subheadline: str,
+    cta: str,
+    theme: dict,
+    highlights: list[str] | None = None,
+    scene_progress: tuple[int, int] | None = None,
+) -> Image.Image:
+    is_reel = height > width
+    composed = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    measure = ImageDraw.Draw(composed)
+
+    margin = 54 if width <= 760 else 72
+    scale = width / 1080.0
+    f_tag = load_font(max(18, int((22 if not is_reel else 24) * scale)), bold=True)
+    f_brand = load_font(max(19, int((24 if not is_reel else 27) * scale)), bold=True)
+    f_title = load_font(max(24, int((34 if not is_reel else 37) * scale)), bold=True)
+    f_badge = load_font(max(18, int((24 if not is_reel else 26) * scale)), bold=True)
+    f_head = load_font(max(36, int((54 if not is_reel else 60) * scale)), bold=True)
+    f_sub = load_font(max(21, int((28 if not is_reel else 32) * scale)), bold=False)
+    f_chip = load_font(max(15, int(20 * scale)), bold=True)
+    f_cta = load_font(max(21, int((28 if not is_reel else 30) * scale)), bold=True)
+
+    # Architectural subtle inner frame
+    inset = int(28 * scale)
+    composed = draw_rounded_rect_alpha(
+        composed,
+        [inset, inset, width - inset, height - inset],
+        int(24 * scale),
+        fill=(0, 0, 0, 0),
+        outline=theme.get("frame_border", (255, 255, 255, 55)),
+        width=2,
+    )
+
+    # Top Pill
+    tag_txt = safe_text(tag_label)
+    tag_h = int(52 * scale)
+    tag_top = int(60 * scale)
+    tag_w = max(int(240 * scale), text_width(measure, tag_txt, f_tag) + int(52 * scale))
+    composed = draw_rounded_rect_alpha(
+        composed,
+        [margin, tag_top, margin + tag_w, tag_top + tag_h],
+        tag_h // 2,
+        fill=theme["pill_bg"],
+    )
+
+    # Reel scene progress bars
+    if scene_progress is not None:
+        idx, total = scene_progress
+        bar_y = int(242 * (height / 1920.0))
+        gap = int(10 * scale)
+        bar_w = (width - 2 * margin - gap * (total - 1)) // max(1, total)
+        for i in range(total):
+            x0 = margin + i * (bar_w + gap)
+            color = theme["accent"] if i <= idx else (255, 255, 255, 85)
+            composed = draw_rounded_rect_alpha(composed, [x0, bar_y, x0 + bar_w, bar_y + int(7 * scale)], 4, fill=color)
+
+    head_lines = textwrap.wrap(safe_text(headline), width=19 if is_reel else 24)[:3]
+    head_y = int(height * 0.48) if not is_reel else int(height * 0.45)
+
+    # Spec badge box
+    badge_text = safe_text(spec_badge)[:54]
+    badge_w = min(width - 2 * margin, text_width(measure, badge_text, f_badge) + int(48 * scale))
+    badge_top = head_y - int(88 * scale)
+    badge_bottom = head_y - int(28 * scale)
+    composed = draw_rounded_rect_alpha(
+        composed,
+        [margin, badge_top, margin + badge_w, badge_bottom],
+        int(14 * scale),
+        fill=theme["badge_bg"],
+        outline=theme["badge_border"],
+        width=2,
+    )
+
+    line_step = int((72 if is_reel else 64) * scale)
+    sub_y = head_y + len(head_lines) * line_step + int(16 * scale)
+    sub_lines = textwrap.wrap(safe_text(subheadline), width=32 if is_reel else 42)[:2]
+
+    # Accent vertical bar alongside headline
+    head_block_h = max(line_step, len(head_lines) * line_step - int(10 * scale))
+    composed = draw_rounded_rect_alpha(
+        composed,
+        [margin, head_y + int(6 * scale), margin + int(8 * scale), head_y + head_block_h],
+        4,
+        fill=theme["accent"],
+    )
+
+    # Amenity chips (posts)
+    chip_positions: list[tuple[int, int, str]] = []
+    if not is_reel and highlights:
+        chip_y = sub_y + len(sub_lines) * int(38 * scale) + int(16 * scale)
+        if chip_y < height - int(210 * scale):
+            cur_x = margin
+            for chip in highlights[:3]:
+                txt = safe_text(chip)[:20]
+                if not txt:
+                    continue
+                cw = text_width(measure, txt, f_chip) + int(32 * scale)
+                if cur_x + cw > width - margin:
+                    break
+                composed = draw_rounded_rect_alpha(
+                    composed,
+                    [cur_x, chip_y, cur_x + cw, chip_y + int(38 * scale)],
+                    int(19 * scale),
+                    fill=theme["chip_bg"],
+                    outline=theme["accent"],
+                    width=2,
+                )
+                chip_positions.append((cur_x + int(16 * scale), chip_y + int(8 * scale), txt))
+                cur_x += cw + int(10 * scale)
+
+    # Bottom CTA bar
+    cta_h = int(88 * scale)
+    cta_y = height - int(160 * scale)
+    composed = draw_rounded_rect_alpha(composed, [margin, cta_y, width - margin, cta_y + cta_h], int(20 * scale), fill=theme["cta_bg"])
+
+    draw = ImageDraw.Draw(composed)
+    draw.text((margin + int(26 * scale), tag_top + int(12 * scale)), tag_txt, font=f_tag, fill=theme["pill_fg"])
+    draw_text_with_shadow(draw, (margin, int(138 * scale)), safe_text(brand_line)[:52], font=f_brand, fill=(236, 253, 245, 255))
+    draw_text_with_shadow(draw, (margin, int(178 * scale)), safe_text(property_title)[:38], font=f_title, fill=theme["accent"])
+    draw.text((margin + int(24 * scale), badge_top + int(14 * scale)), badge_text, font=f_badge, fill=(236, 253, 245, 255))
+
+    text_x = margin + int(22 * scale)
+    for i, line in enumerate(head_lines):
+        draw_text_with_shadow(draw, (text_x, head_y + i * line_step), line, font=f_head, fill=(255, 255, 255, 255))
+
+    for i, line in enumerate(sub_lines):
+        draw_text_with_shadow(draw, (margin, sub_y + i * int(39 * scale)), line, font=f_sub, fill=(226, 232, 240, 255))
+
+    for cx, cy, ctxt in chip_positions:
+        draw.text((cx, cy), ctxt, font=f_chip, fill=theme["chip_fg"])
+
+    draw.text((margin + int(28 * scale), cta_y + int(25 * scale)), f"{safe_text(cta)[:40]} ->", font=f_cta, fill=theme["cta_fg"])
+    return composed
 
 
 def render_frame(
@@ -222,140 +438,90 @@ def render_frame(
         )
 
     theme = THEMES.get(template_style, THEMES["modern_mint"])
-    gr, gg, gb = theme["grad_rgb"]
-
-    if bg_path and os.path.exists(bg_path):
-        base = Image.open(bg_path).convert("RGB")
-        base = ImageOps.fit(base, (width, height), method=Image.Resampling.LANCZOS)
-    else:
-        base = Image.new("RGB", (width, height), (gr, gg, gb))
-
-    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    ov_draw = ImageDraw.Draw(overlay)
-    for y in range(height):
-        ratio = y / height
-        if ratio < 0.25:
-            alpha = int(165 - ratio * 160)
-        elif ratio < 0.45:
-            alpha = 115
-        else:
-            alpha = int(115 + (ratio - 0.45) * 235)
-        alpha = max(85, min(242, alpha))
-        ov_draw.line([(0, y), (width, y)], fill=(gr, gg, gb, alpha))
-
-    composed = Image.alpha_composite(base.convert("RGBA"), overlay)
-    measure = ImageDraw.Draw(composed)
-
-    margin = 72
-    f_tag = load_font(22 if not is_reel else 24, bold=True)
-    f_brand = load_font(25 if not is_reel else 28, bold=True)
-    f_title = load_font(34 if not is_reel else 36, bold=True)
-    f_badge = load_font(24 if not is_reel else 26, bold=True)
-    f_head = load_font(54 if not is_reel else 60, bold=True)
-    f_sub = load_font(29 if not is_reel else 33, bold=False)
-    f_chip = load_font(20, bold=True)
-    f_cta = load_font(29 if not is_reel else 31, bold=True)
-
-    # Top Pill
-    tag_txt = safe_text(tag_label)
-    tag_w = max(250, text_width(measure, tag_txt, f_tag) + 56)
-    composed = draw_rounded_rect_alpha(composed, [margin, 64, margin + tag_w, 118], 27, fill=theme["pill_bg"])
-
-    # Reel scene progress bars
-    if scene_progress is not None:
-        idx, total = scene_progress
-        bar_y = 248
-        gap = 12
-        bar_w = (width - 2 * margin - gap * (total - 1)) // max(1, total)
-        for i in range(total):
-            x0 = margin + i * (bar_w + gap)
-            color = theme["accent"] if i == idx else (255, 255, 255, 95)
-            composed = draw_rounded_rect_alpha(composed, [x0, bar_y, x0 + bar_w, bar_y + 8], 4, fill=color)
-
-    head_lines = textwrap.wrap(safe_text(headline), width=20 if is_reel else 24)[:3]
-    head_y = int(height * 0.48) if not is_reel else 840
-
-    # Spec badge box (measured accurately + alpha composited)
-    badge_text = safe_text(spec_badge)[:54]
-    badge_w = min(width - 2 * margin, text_width(measure, badge_text, f_badge) + 52)
-    composed = draw_rounded_rect_alpha(
-        composed,
-        [margin, head_y - 96, margin + badge_w, head_y - 32],
-        14,
-        fill=theme["badge_bg"],
-        outline=theme["badge_border"],
-        width=2,
+    bg = build_background_layer(width, height, bg_path, theme)
+    fg = build_foreground_overlay(
+        width,
+        height,
+        tag_label,
+        brand_line,
+        property_title,
+        spec_badge,
+        headline,
+        subheadline,
+        cta,
+        theme,
+        highlights,
+        scene_progress,
     )
-
-    line_step = 74 if is_reel else 66
-    sub_y = head_y + len(head_lines) * line_step + 18
-    sub_lines = textwrap.wrap(safe_text(subheadline), width=34 if is_reel else 42)[:2]
-
-    # Pre-composite amenity chips BEFORE drawing text so text is always crisp & opaque!
-    chip_positions: list[tuple[int, int, str]] = []
-    if not is_reel and highlights:
-        chip_y = sub_y + len(sub_lines) * 40 + 18
-        if chip_y < height - 220:
-            cur_x = margin
-            for chip in highlights[:3]:
-                txt = safe_text(chip)[:20]
-                if not txt:
-                    continue
-                cw = text_width(measure, txt, f_chip) + 34
-                if cur_x + cw > width - margin:
-                    break
-                composed = draw_rounded_rect_alpha(
-                    composed,
-                    [cur_x, chip_y, cur_x + cw, chip_y + 40],
-                    20,
-                    fill=theme["chip_bg"],
-                    outline=theme["accent"],
-                    width=2,
-                )
-                chip_positions.append((cur_x + 17, chip_y + 8, txt))
-                cur_x += cw + 12
-
-    # Bottom CTA bar
-    cta_y = height - 166
-    composed = draw_rounded_rect_alpha(composed, [margin, cta_y, width - margin, cta_y + 92], 20, fill=theme["cta_bg"])
-
-    # Now draw all text cleanly on top of composited layers
-    draw = ImageDraw.Draw(composed)
-    draw.text((margin + 28, 76), tag_txt, font=f_tag, fill=theme["pill_fg"])
-    draw.text((margin, 146), safe_text(brand_line)[:52], font=f_brand, fill=(236, 253, 245, 255))
-    draw.text((margin, 186), safe_text(property_title)[:38], font=f_title, fill=theme["accent"])
-    draw.text((margin + 26, head_y - 80), badge_text, font=f_badge, fill=(236, 253, 245, 255))
-
-    for i, line in enumerate(head_lines):
-        draw.text((margin, head_y + i * line_step), line, font=f_head, fill=(255, 255, 255, 255))
-
-    for i, line in enumerate(sub_lines):
-        draw.text((margin, sub_y + i * 40), line, font=f_sub, fill=(226, 232, 240, 255))
-
-    for cx, cy, ctxt in chip_positions:
-        draw.text((cx, cy), ctxt, font=f_chip, fill=theme["chip_fg"])
-
-    draw.text((margin + 30, cta_y + 27), safe_text(cta)[:44], font=f_cta, fill=theme["cta_fg"])
-
-    return composed.convert("RGB")
+    return Image.alpha_composite(bg, fg).convert("RGB")
 
 
 def generate_ambient_wav(out_wav: str, duration_sec: float):
+    """Generates a gentle, warm low-passed electric-piano lo-fi arpeggio track (no harsh buzz)."""
     sample_rate = 44100
     total_samples = int(sample_rate * duration_sec)
-    freqs = [261.63, 329.63, 392.00, 493.88]
+    # Warm lo-fi progression (lower, soothing octave: Cmaj9 -> Am7 -> Fmaj9 -> G6)
+    chords = [
+        [130.81, 196.00, 246.94, 293.66, 329.63],  # Cmaj9
+        [110.00, 164.81, 196.00, 246.94, 261.63],  # Am9
+        [174.61, 220.00, 261.63, 329.63, 392.00],  # Fmaj9
+        [196.00, 246.94, 293.66, 329.63, 392.00],  # G6
+    ]
+
+    note_step = 0.65
+    chord_dur = max(2.6, duration_sec / len(chords))
+    # Precompute plucked note events: (start_sec, freq, pan_l, pan_r, amp)
+    events = []
+    t_cur = 0.0
+    step_idx = 0
+    while t_cur < duration_sec:
+        c_idx = min(len(chords) - 1, int(t_cur / chord_dur))
+        notes = chords[c_idx]
+        freq = notes[step_idx % len(notes)]
+        pan = 0.35 + 0.3 * ((step_idx % 3) / 2.0)
+        events.append((t_cur, freq, 1.0 - pan * 0.4, 0.6 + pan * 0.4, 0.24))
+        # Add soft root bass swell at the start of each chord
+        if step_idx % 4 == 0:
+            events.append((t_cur, notes[0], 0.85, 0.85, 0.32))
+        t_cur += note_step
+        step_idx += 1
+
+    lp_l = 0.0
+    lp_r = 0.0
+    alpha = 0.11  # Smooth warm low-pass filter
+
     with wave.open(out_wav, "w") as wf:
         wf.setnchannels(2)
         wf.setsampwidth(2)
         wf.setframerate(sample_rate)
         chunk = bytearray()
+        ev_start_idx = 0
         for n in range(total_samples):
             t = n / sample_rate
-            env = min(1.0, t / 1.2) * min(1.0, (duration_sec - t) / 1.2)
-            lfo = 0.7 + 0.3 * math.sin(2.0 * math.pi * 0.25 * t)
-            val = sum(math.sin(2.0 * math.pi * f * t) for f in freqs) / len(freqs)
-            sample = int(max(-1.0, min(1.0, val * 0.14 * env * lfo)) * 32767)
-            chunk.extend(struct.pack("<hh", sample, sample))
+            master_env = min(1.0, t / 0.6) * min(1.0, (duration_sec - t) / 1.0)
+            while ev_start_idx < len(events) and events[ev_start_idx][0] + 2.8 < t:
+                ev_start_idx += 1
+
+            raw_l = 0.0
+            raw_r = 0.0
+            for j in range(ev_start_idx, len(events)):
+                st, freq, pl, pr, amp = events[j]
+                if st > t:
+                    break
+                dt = t - st
+                env = (1.0 - math.exp(-dt * 42.0)) * math.exp(-dt * 1.95)
+                tone = (
+                    math.sin(2.0 * math.pi * freq * dt)
+                    + 0.22 * math.sin(2.0 * math.pi * (freq * 2.0) * dt) * math.exp(-dt * 3.5)
+                ) * env * amp
+                raw_l += tone * pl
+                raw_r += tone * pr
+
+            lp_l += alpha * (raw_l - lp_l)
+            lp_r += alpha * (raw_r - lp_r)
+            s_l = int(max(-1.0, min(1.0, lp_l * 0.55 * master_env)) * 32767)
+            s_r = int(max(-1.0, min(1.0, lp_r * 0.55 * master_env)) * 32767)
+            chunk.extend(struct.pack("<hh", s_l, s_r))
         wf.writeframes(chunk)
 
 
@@ -372,7 +538,7 @@ def main():
     highlights = payload.get("highlights") or []
 
     tag_label = "RESIDENTIAL & NA PLOTS" if is_plot else "MODERN FLATS"
-    brand_line = f"{payload.get('businessName', 'RealtyCMO').upper()} | {payload.get('location', '')}"
+    brand_line = f"{payload.get('businessName', 'Vivek Enterprises').upper()} | {payload.get('location', '')}"
     property_title = payload.get("propertyTitle", "Featured Property")
     spec_badge = payload.get("specBadge", "")
     headline = payload.get("headline", property_title)
@@ -403,7 +569,7 @@ def main():
         highlights=highlights,
         scene_progress=(0, max(1, len(payload.get("scenes") or []))) if is_reel else None,
     )
-    cover.save(out_image_path, format="JPEG", quality=92)
+    cover.save(out_image_path, format="JPEG", quality=94)
 
     video_ok = False
     if is_reel and out_video_path:
@@ -416,19 +582,22 @@ def main():
                 {"durationSec": "3-6s", "overlayText": spec_badge, "voiceover": subheadline},
                 {"durationSec": "6-9s", "overlayText": cta, "voiceover": property_title},
             ]
-            scene_dur = 3.0
+            scene_dur = 3.2
             fade_dur = 0.5
+            fps = 24
+            frames_per_scene = int(scene_dur * fps)
             total_dur = len(scenes) * scene_dur - (len(scenes) - 1) * fade_dur
+            theme = THEMES.get(template_style, THEMES["modern_mint"])
 
             with tempfile.TemporaryDirectory() as tmpdir:
                 inputs = []
                 filter_parts = []
                 for idx, sc in enumerate(scenes):
                     sc_bg = reel_bg_paths[idx % len(reel_bg_paths)] if reel_bg_paths else bg_path
-                    frame = render_frame(
+                    bg_img = build_background_layer(720, 1280, sc_bg, theme).convert("RGB")
+                    fg_img = build_foreground_overlay(
                         width=720,
                         height=1280,
-                        bg_path=sc_bg,
                         tag_label=f"REEL | {sc.get('durationSec', '')}",
                         brand_line=brand_line,
                         property_title=property_title,
@@ -436,15 +605,29 @@ def main():
                         headline=sc.get("overlayText") or headline,
                         subheadline=sc.get("voiceover") or subheadline,
                         cta=cta,
-                        template_style=template_style,
+                        theme=theme,
                         highlights=highlights,
                         scene_progress=(idx, len(scenes)),
                     )
-                    fpath = os.path.join(tmpdir, f"scene_{idx:02d}.jpg")
-                    frame.save(fpath, format="JPEG", quality=90)
-                    inputs.extend(["-loop", "1", "-t", str(scene_dur), "-i", fpath])
+                    bg_file = os.path.join(tmpdir, f"bg_{idx:02d}.jpg")
+                    fg_file = os.path.join(tmpdir, f"fg_{idx:02d}.png")
+                    bg_img.save(bg_file, format="JPEG", quality=92)
+                    fg_img.save(fg_file, format="PNG")
+                    inputs.extend(["-i", bg_file, "-loop", "1", "-t", str(scene_dur), "-i", fg_file])
 
-                audio_idx = len(scenes)
+                    bg_in = idx * 2
+                    fg_in = idx * 2 + 1
+                    zoom_expr = (
+                        "min(zoom+0.0014,1.12)"
+                        if idx % 2 == 0
+                        else "if(lte(zoom,1.0),1.12,max(1.0,zoom-0.0014))"
+                    )
+                    filter_parts.append(
+                        f"[{bg_in}:v]scale=900:1600,zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames_per_scene}:s=720x1280:fps={fps}[z{idx}];"
+                        f"[z{idx}][{fg_in}:v]overlay=0:0:shortest=1,format=yuv420p[sc{idx}]"
+                    )
+
+                audio_idx = len(scenes) * 2
                 if audio_mode == "ambient":
                     wav_path = os.path.join(tmpdir, "ambient.wav")
                     generate_ambient_wav(wav_path, total_dur + 0.5)
@@ -453,20 +636,20 @@ def main():
                     inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"])
 
                 if len(scenes) == 1:
-                    filter_complex = "[0:v]fps=24,format=yuv420p[vout]"
+                    filter_parts.append("[sc0]fps=24,format=yuv420p[vfinal]")
                 else:
-                    prev_label = "0:v"
+                    prev_label = "sc0"
                     for i in range(1, len(scenes)):
                         offset = round(i * (scene_dur - fade_dur), 2)
-                        out_label = "vout" if i == len(scenes) - 1 else f"v{i}"
+                        out_label = "vout" if i == len(scenes) - 1 else f"xf{i}"
                         transition = "fade" if i % 2 == 1 else "slideleft"
                         filter_parts.append(
-                            f"[{prev_label}][{i}:v]xfade=transition={transition}:duration={fade_dur}:offset={offset}[{out_label}]"
+                            f"[{prev_label}][sc{i}]xfade=transition={transition}:duration={fade_dur}:offset={offset}[{out_label}]"
                         )
                         prev_label = out_label
-                    filter_complex = ";".join(filter_parts) + ";[vout]fps=24,format=yuv420p[vfinal]"
+                    filter_parts.append("[vout]fps=24,format=yuv420p[vfinal]")
 
-                vmap = "[vfinal]" if len(scenes) > 1 else "[vout]"
+                filter_complex = ";".join(filter_parts)
                 os.makedirs(os.path.dirname(out_video_path), exist_ok=True)
                 cmd = [
                     ffmpeg_exe,
@@ -475,7 +658,7 @@ def main():
                     "-filter_complex",
                     filter_complex,
                     "-map",
-                    vmap,
+                    "[vfinal]",
                     "-map",
                     f"{audio_idx}:a",
                     "-c:v",

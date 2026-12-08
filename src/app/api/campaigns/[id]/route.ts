@@ -1,9 +1,7 @@
-import fs from "node:fs";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { getDb, getSettings, type CampaignRecord, type ReelScene } from "@/lib/db";
-import { publishCampaignToInstagram } from "@/lib/instagram";
+import { getRequestOrigin, publishCampaignToInstagram } from "@/lib/instagram";
 import { renderCampaignMedia } from "@/lib/media-render";
 import { isCloudinaryConfigured, saveMediaAsset, uploadToCloudinary } from "@/lib/media-storage";
 
@@ -29,10 +27,11 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid campaign ID" }, { status: 400 });
   }
 
-  const db = getDb();
-  const existing = db
-    .prepare("SELECT * FROM campaigns WHERE id = ? AND user_id = ?")
-    .get(campId, user.id) as CampaignRecord | undefined;
+  const db = await getDb();
+  const existing = await db.queryOne<CampaignRecord>(
+    "SELECT * FROM campaigns WHERE id = ? AND user_id = ?",
+    [campId, user.id]
+  );
 
   if (!existing) {
     return NextResponse.json({ error: "Campaign not found" }, { status: 404 });
@@ -72,27 +71,28 @@ export async function PATCH(
   const nextStyle = body.template_style?.trim() || existing.template_style || "modern_mint";
   const nextRatio = body.aspect_ratio?.trim() || existing.aspect_ratio || "1:1";
 
-  db.prepare(
+  await db.execute(
     `UPDATE campaigns
      SET property_title = ?, headline = ?, subheadline = ?, spec_badge = ?, cta = ?, caption = ?, hashtags = ?, bg_image_url = ?, template_style = ?, aspect_ratio = ?
-     WHERE id = ? AND user_id = ?`
-  ).run(
-    nextTitle,
-    nextHeadline,
-    nextSub,
-    nextBadge,
-    nextCta,
-    nextCaption,
-    nextHashtags,
-    nextBg,
-    nextStyle,
-    nextRatio,
-    campId,
-    user.id
+     WHERE id = ? AND user_id = ?`,
+    [
+      nextTitle,
+      nextHeadline,
+      nextSub,
+      nextBadge,
+      nextCta,
+      nextCaption,
+      nextHashtags,
+      nextBg,
+      nextStyle,
+      nextRatio,
+      campId,
+      user.id,
+    ]
   );
 
   if (body.action === "re_render") {
-    const settings = getSettings(user.id);
+    const settings = await getSettings(user.id);
     const slug = `${existing.content_type}-${campId}-${Date.now()}`;
     const rendered = await renderCampaignMedia({
       idSlug: slug,
@@ -110,13 +110,13 @@ export async function PATCH(
       aspectRatio: nextRatio,
       scenes: parseScenesSafe(existing.scenes_json),
     });
-    db.prepare("UPDATE campaigns SET media_url = ?, video_url = ? WHERE id = ? AND user_id = ?").run(
-      rendered.mediaUrl,
-      rendered.videoUrl,
-      campId,
-      user.id
+    await db.execute(
+      "UPDATE campaigns SET media_url = ?, video_url = ? WHERE id = ? AND user_id = ?",
+      [rendered.mediaUrl, rendered.videoUrl, campId, user.id]
     );
-    const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+    const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+      campId,
+    ]);
     return NextResponse.json({
       campaign: updated,
       message: "Poster & Reel media re-rendered with your custom details.",
@@ -129,7 +129,7 @@ export async function PATCH(
     const buf = Buffer.from(cleaned, "base64");
     const filename = `campaign-${campId}-export.${ext}`;
     const mime = ext === "png" ? "image/png" : ext === "mp4" ? "video/mp4" : "video/webm";
-    saveMediaAsset(filename, mime, buf, "generated");
+    await saveMediaAsset(filename, mime, buf, "generated");
     let urlPath = `/api/media/${filename}`;
     if (isCloudinaryConfigured()) {
       const cloudUrl = await uploadToCloudinary(buf, filename, ext === "png" ? "image" : "video");
@@ -137,37 +137,44 @@ export async function PATCH(
     }
 
     if (ext === "png") {
-      db.prepare("UPDATE campaigns SET media_url = ? WHERE id = ? AND user_id = ?").run(
+      await db.execute("UPDATE campaigns SET media_url = ? WHERE id = ? AND user_id = ?", [
         urlPath,
         campId,
-        user.id
-      );
+        user.id,
+      ]);
     } else {
-      db.prepare("UPDATE campaigns SET video_url = ? WHERE id = ? AND user_id = ?").run(
+      await db.execute("UPDATE campaigns SET video_url = ? WHERE id = ? AND user_id = ?", [
         urlPath,
         campId,
-        user.id
-      );
+        user.id,
+      ]);
     }
-    const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+    const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+      campId,
+    ]);
     return NextResponse.json({ campaign: updated });
   }
 
   if (body.action === "reject") {
-    db.prepare("UPDATE campaigns SET status = 'rejected' WHERE id = ? AND user_id = ?").run(
+    await db.execute("UPDATE campaigns SET status = 'rejected' WHERE id = ? AND user_id = ?", [
       campId,
-      user.id
-    );
-    const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+      user.id,
+    ]);
+    const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+      campId,
+    ]);
     return NextResponse.json({ campaign: updated });
   }
 
   if (body.action === "approve_schedule") {
     const sched = body.scheduledAt || new Date(Date.now() + 3600_000).toISOString();
-    db.prepare(
-      "UPDATE campaigns SET status = 'approved', scheduled_at = ?, error_message = NULL WHERE id = ? AND user_id = ?"
-    ).run(sched, campId, user.id);
-    const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+    await db.execute(
+      "UPDATE campaigns SET status = 'approved', scheduled_at = ?, error_message = NULL WHERE id = ? AND user_id = ?",
+      [sched, campId, user.id]
+    );
+    const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+      campId,
+    ]);
     return NextResponse.json({
       campaign: updated,
       message: "Approved and queued for automatic upload to Instagram.",
@@ -175,35 +182,40 @@ export async function PATCH(
   }
 
   if (body.action === "approve_publish") {
-    const fresh = db
-      .prepare("SELECT * FROM campaigns WHERE id = ? AND user_id = ?")
-      .get(campId, user.id) as unknown as CampaignRecord;
+    const fresh = (await db.queryOne<CampaignRecord>(
+      "SELECT * FROM campaigns WHERE id = ? AND user_id = ?",
+      [campId, user.id]
+    ))!;
 
-    const proto = req.headers.get("x-forwarded-proto") || "https";
-    const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
-    const reqOrigin = host ? `${proto}://${host}` : undefined;
+    const reqOrigin = getRequestOrigin(req);
 
     const outcome = await publishCampaignToInstagram(fresh, reqOrigin);
     if (outcome.ok) {
-      db.prepare(
+      await db.execute(
         `UPDATE campaigns
          SET status = 'published', published_at = ?, publish_mode = ?, ig_media_id = ?, ig_permalink = ?, error_message = NULL
-         WHERE id = ? AND user_id = ?`
-      ).run(
-        new Date().toISOString(),
-        outcome.mode,
-        outcome.igMediaId,
-        outcome.igPermalink,
-        campId,
-        user.id
+         WHERE id = ? AND user_id = ?`,
+        [
+          new Date().toISOString(),
+          outcome.mode,
+          outcome.igMediaId,
+          outcome.igPermalink,
+          campId,
+          user.id,
+        ]
       );
-      const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+      const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+        campId,
+      ]);
       return NextResponse.json({ campaign: updated, message: outcome.message });
     } else {
-      db.prepare(
-        "UPDATE campaigns SET status = 'failed', error_message = ? WHERE id = ? AND user_id = ?"
-      ).run(outcome.message, campId, user.id);
-      const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+      await db.execute(
+        "UPDATE campaigns SET status = 'failed', error_message = ? WHERE id = ? AND user_id = ?",
+        [outcome.message, campId, user.id]
+      );
+      const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+        campId,
+      ]);
       return NextResponse.json(
         { campaign: updated, error: outcome.message },
         { status: 502 }
@@ -211,7 +223,9 @@ export async function PATCH(
     }
   }
 
-  const updated = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(campId);
+  const updated = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [
+    campId,
+  ]);
   return NextResponse.json({ campaign: updated, message: "Saved changes." });
 }
 
@@ -225,7 +239,7 @@ export async function DELETE(
   const { id } = await context.params;
   const campId = Number(id);
   if (!campId) return NextResponse.json({ error: "Invalid ID" }, { status: 400 });
-  const db = getDb();
-  db.prepare("DELETE FROM campaigns WHERE id = ? AND user_id = ?").run(campId, user.id);
+  const db = await getDb();
+  await db.execute("DELETE FROM campaigns WHERE id = ? AND user_id = ?", [campId, user.id]);
   return NextResponse.json({ deleted: true });
 }

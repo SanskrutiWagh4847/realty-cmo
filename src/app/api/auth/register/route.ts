@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getDb, seedDefaultWorkspace } from "@/lib/db";
+import { getDb, seedDefaultWorkspace, type UserRecord } from "@/lib/db";
 import { createSessionToken, getSessionCookieName, hashPassword } from "@/lib/auth";
 
 export async function POST(req: Request) {
@@ -26,8 +26,10 @@ export async function POST(req: Request) {
     );
   }
 
-  const db = getDb();
-  const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(email);
+  const db = await getDb();
+  const existing = await db.queryOne<{ id: number }>("SELECT id FROM users WHERE email = ?", [
+    email,
+  ]);
   if (existing) {
     return NextResponse.json(
       { error: "An account with this email already exists. Please sign in." },
@@ -35,36 +37,37 @@ export async function POST(req: Request) {
     );
   }
 
-  const totalUsers = (db.prepare("SELECT COUNT(*) as c FROM users").get() as { c: number }).c;
+  const countRow = await db.queryOne<{ c: number | string }>("SELECT COUNT(*) as c FROM users");
+  const totalUsers = Number(countRow?.c ?? 0);
   const passwordHash = hashPassword(password);
 
-  const res = db
-    .prepare(
-      "INSERT INTO users (full_name, business_name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)"
-    )
-    .run(fullName, businessName, email, passwordHash, totalUsers === 0 ? "owner" : "client");
+  const userId = await db.insertReturningId(
+    "INSERT INTO users (full_name, business_name, email, password_hash, role) VALUES (?, ?, ?, ?, ?)",
+    [fullName, businessName, email, passwordHash, totalUsers === 0 ? "owner" : "client"]
+  );
 
-  const userId = Number(res.lastInsertRowid);
-
-  // If this is the very first user (id = 1), preserve any existing workspace data & update business_name
   if (userId === 1) {
-    db.prepare(
+    await db.execute(
       `INSERT INTO user_settings (user_id, key, value) VALUES (1, 'business_name', ?)
-       ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value`
-    ).run(businessName);
+       ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value`,
+      [businessName]
+    );
   } else if (body.includeSampleData !== false) {
-    seedDefaultWorkspace(db, userId, businessName);
+    await seedDefaultWorkspace(db, userId, businessName);
   } else {
-    db.prepare(
-      "INSERT OR IGNORE INTO user_settings (user_id, key, value) VALUES (?, 'business_name', ?)"
-    ).run(userId, businessName);
+    const sql =
+      db.dialect === "postgres"
+        ? "INSERT INTO user_settings (user_id, key, value) VALUES (?, 'business_name', ?) ON CONFLICT (user_id, key) DO NOTHING"
+        : "INSERT OR IGNORE INTO user_settings (user_id, key, value) VALUES (?, 'business_name', ?)";
+    await db.execute(sql, [userId, businessName]);
   }
 
-  const user = db
-    .prepare("SELECT id, full_name, business_name, email, role, created_at FROM users WHERE id = ?")
-    .get(userId);
+  const user = await db.queryOne<Omit<UserRecord, "password_hash">>(
+    "SELECT id, full_name, business_name, email, role, created_at FROM users WHERE id = ?",
+    [userId]
+  );
 
-  const token = createSessionToken(userId);
+  const token = await createSessionToken(userId);
   const response = NextResponse.json({ user }, { status: 201 });
   response.cookies.set(getSessionCookieName(), token, {
     httpOnly: true,

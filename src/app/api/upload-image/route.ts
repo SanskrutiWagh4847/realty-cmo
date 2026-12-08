@@ -35,7 +35,7 @@ export async function POST(req: Request) {
 
     const filename = `prop-${Date.now()}${ext}`;
     const mime = MIME_MAP[ext] || "image/jpeg";
-    saveMediaAsset(filename, mime, buf, "uploads");
+    await saveMediaAsset(filename, mime, buf, "uploads");
 
     let imageUrl = `/api/media/${filename}`;
     if (isCloudinaryConfigured()) {

@@ -39,8 +39,8 @@ async function resolveBgPath(bgImageUrl?: string, propertyType?: "flat" | "plot"
     if (fs.existsSync(candidate)) return candidate;
   }
 
-  // Check SQLite media_assets BLOB storage if file wasn't on disk
-  const asset = readMediaAsset(cleanName);
+  // Check SQLite/PostgreSQL media_assets BLOB storage if file wasn't on disk
+  const asset = await readMediaAsset(cleanName);
   if (asset) {
     const tmpFile = path.join(os.tmpdir(), `asset-${cleanName}`);
     fs.writeFileSync(tmpFile, asset.buffer);
@@ -123,7 +123,7 @@ export async function renderCampaignMedia(params: {
   let mediaUrl = `/api/media/${jpgName}`;
   if (fs.existsSync(outImagePath)) {
     const jpgBuf = fs.readFileSync(outImagePath);
-    saveMediaAsset(jpgName, "image/jpeg", jpgBuf, "generated");
+    await saveMediaAsset(jpgName, "image/jpeg", jpgBuf, "generated");
     if (isCloudinaryConfigured()) {
       const cloudUrl = await uploadToCloudinary(jpgBuf, jpgName, "image");
       if (cloudUrl) mediaUrl = cloudUrl;
@@ -133,7 +133,7 @@ export async function renderCampaignMedia(params: {
   let videoUrl: string | null = null;
   if (parsed.video && outVideoPath && fs.existsSync(outVideoPath)) {
     const mp4Buf = fs.readFileSync(outVideoPath);
-    saveMediaAsset(mp4Name, "video/mp4", mp4Buf, "generated");
+    await saveMediaAsset(mp4Name, "video/mp4", mp4Buf, "generated");
     videoUrl = `/api/media/${mp4Name}`;
     if (isCloudinaryConfigured()) {
       const cloudVidUrl = await uploadToCloudinary(mp4Buf, mp4Name, "video");

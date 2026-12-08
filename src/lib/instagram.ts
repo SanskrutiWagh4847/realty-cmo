@@ -12,22 +12,50 @@ export interface PublishOutcome {
   message: string;
 }
 
-function isLocalOrTunnelUrl(url: string): boolean {
+function isLocalhostUrl(url: string): boolean {
   const lower = url.toLowerCase();
   return (
     lower.includes("localhost") ||
     lower.includes("127.0.0.1") ||
-    lower.includes("ngrok")
+    lower.includes("0.0.0.0") ||
+    lower.includes("[::1]")
   );
 }
 
+function isRemoteRenderUrl(url: string): boolean {
+  return url.toLowerCase().includes(".onrender.com");
+}
+
+function isLocalOrTunnelUrl(url: string): boolean {
+  const lower = url.toLowerCase();
+  return (
+    isLocalhostUrl(lower) ||
+    lower.includes("ngrok") ||
+    lower.includes("trycloudflare.com") ||
+    lower.includes("loca.lt")
+  );
+}
+
+export function isInstagramDemoMode(): boolean {
+  return (process.env.INSTAGRAM_DEMO_MODE || "true").trim().toLowerCase() === "true";
+}
+
+export function getRequestOrigin(req: Request): string | undefined {
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host");
+  if (!host) return undefined;
+  const forwardedProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const proto = forwardedProto || (isLocalhostUrl(host) ? "http" : "https");
+  return `${proto}://${host}`;
+}
+
 export function resolvePublicBaseUrl(requestOrigin?: string): string {
-  const isProd = process.env.NODE_ENV === "production";
+  const isRenderRuntime =
+    Boolean(process.env.RENDER?.trim()) || Boolean(process.env.RENDER_EXTERNAL_URL?.trim());
   const configured = process.env.PUBLIC_BASE_URL?.trim().replace(/\/+$/, "") || "";
   const renderUrl = process.env.RENDER_EXTERNAL_URL?.trim().replace(/\/+$/, "") || "";
 
-  if (isProd) {
-    // In production (e.g. Render), never use localhost or ngrok URLs
+  if (isRenderRuntime) {
+    // On Render production, never use localhost or tunnel URLs
     if (configured.startsWith("https://") && !isLocalOrTunnelUrl(configured)) {
       return configured;
     }
@@ -40,21 +68,32 @@ export function resolvePublicBaseUrl(requestOrigin?: string): string {
     return "";
   }
 
-  // Local development: allow configured ngrok https:// URL
-  if (configured.startsWith("https://")) return configured;
-  if (renderUrl.startsWith("https://")) return renderUrl;
-  if (requestOrigin && requestOrigin.startsWith("https://")) {
+  // Running locally (`next dev` or local `next start`):
+  // Prefer the active https:// tunnel origin (e.g. current ngrok session) over any stale env value,
+  // and never assume localhost or remote Render serves locally generated media files.
+  if (
+    requestOrigin &&
+    requestOrigin.startsWith("https://") &&
+    !isLocalhostUrl(requestOrigin) &&
+    !isRemoteRenderUrl(requestOrigin)
+  ) {
     return requestOrigin.replace(/\/+$/, "");
   }
-  return configured;
+  if (
+    configured.startsWith("https://") &&
+    !isLocalhostUrl(configured) &&
+    !isRemoteRenderUrl(configured)
+  ) {
+    return configured;
+  }
+  return "";
 }
 
 export function isMetaLiveConfigured(requestOrigin?: string): {
   configured: boolean;
   reason?: string;
 } {
-  const demoMode = (process.env.INSTAGRAM_DEMO_MODE || "true").toLowerCase() === "true";
-  if (demoMode) {
+  if (isInstagramDemoMode()) {
     return { configured: false, reason: "INSTAGRAM_DEMO_MODE is true (Sandbox Mode active)" };
   }
   if (!process.env.META_ACCESS_TOKEN?.trim() || !process.env.META_IG_USER_ID?.trim()) {
@@ -62,13 +101,15 @@ export function isMetaLiveConfigured(requestOrigin?: string): {
   }
   const baseUrl = resolvePublicBaseUrl(requestOrigin);
   if (!baseUrl.startsWith("https://")) {
-    return {
-      configured: false,
-      reason:
-        process.env.NODE_ENV === "production"
-          ? "PUBLIC_BASE_URL must be your deployed https:// domain (localhost/ngrok cannot be used in production)"
-          : "PUBLIC_BASE_URL must be an https:// URL (e.g. your ngrok URL locally or deployed domain)",
-    };
+    const isRenderRuntime =
+      Boolean(process.env.RENDER?.trim()) || Boolean(process.env.RENDER_EXTERNAL_URL?.trim());
+    const rawConfigured = process.env.PUBLIC_BASE_URL?.trim() || "";
+    const reason = isRenderRuntime
+      ? "PUBLIC_BASE_URL must be your deployed https:// domain (localhost/ngrok cannot be used in production)"
+      : isRemoteRenderUrl(rawConfigured)
+      ? "Local app cannot use the Render production URL for local media; open via your https:// ngrok link or set PUBLIC_BASE_URL to your ngrok URL"
+      : "Open the app via your https:// ngrok link (localhost is not reachable by Meta)";
+    return { configured: false, reason };
   }
   return { configured: true };
 }
@@ -89,12 +130,12 @@ function parseScenesSafe(json: string): ReelScene[] {
 async function ensureMetaCompatibleMedia(campaign: CampaignRecord): Promise<CampaignRecord> {
   const mediaMissingOnStorage =
     !campaign.media_url.startsWith("https://") &&
-    !readMediaAsset(path.basename(campaign.media_url));
+    !(await readMediaAsset(path.basename(campaign.media_url)));
   const videoMissingOnStorage =
     campaign.content_type === "reel" &&
     (!campaign.video_url ||
       (!campaign.video_url.startsWith("https://") &&
-        !readMediaAsset(path.basename(campaign.video_url))));
+        !(await readMediaAsset(path.basename(campaign.video_url)))));
 
   const needsImageUpgrade = !campaign.media_url.match(/\.(jpe?g|png)/i) || mediaMissingOnStorage;
   const needsReelVideo =
@@ -105,7 +146,7 @@ async function ensureMetaCompatibleMedia(campaign: CampaignRecord): Promise<Camp
     return campaign;
   }
 
-  const settings = getSettings(campaign.user_id || 1);
+  const settings = await getSettings(campaign.user_id || 1);
   const rendered = await renderCampaignMedia({
     idSlug: `${campaign.content_type}-${campaign.id}-${Date.now()}`,
     contentType: campaign.content_type,
@@ -123,12 +164,12 @@ async function ensureMetaCompatibleMedia(campaign: CampaignRecord): Promise<Camp
     scenes: parseScenesSafe(campaign.scenes_json),
   });
 
-  const db = getDb();
-  db.prepare("UPDATE campaigns SET media_url = ?, video_url = ? WHERE id = ?").run(
+  const db = await getDb();
+  await db.execute("UPDATE campaigns SET media_url = ?, video_url = ? WHERE id = ?", [
     rendered.mediaUrl,
     rendered.videoUrl,
-    campaign.id
-  );
+    campaign.id,
+  ]);
 
   return {
     ...campaign,
@@ -179,6 +220,16 @@ export async function publishCampaignToInstagram(
   const publicMediaUrl = mediaRelPath.startsWith("https://")
     ? mediaRelPath
     : `${publicBase}${mediaRelPath}`;
+
+  if (!publicMediaUrl.startsWith("https://") || isLocalhostUrl(publicMediaUrl)) {
+    return {
+      ok: false,
+      mode: "live",
+      igMediaId: "",
+      igPermalink: "",
+      message: `Refused to send non-public media URL (${publicMediaUrl}) to Meta.`,
+    };
+  }
 
   if (process.env.NODE_ENV === "production" && isLocalOrTunnelUrl(publicMediaUrl)) {
     return {
@@ -304,39 +355,36 @@ export async function processDueScheduledCampaigns(
   userId?: number,
   requestOrigin?: string
 ): Promise<number> {
-  const db = getDb();
+  const db = await getDb();
   const nowIso = new Date().toISOString();
-  const due = (
-    userId
-      ? db
-          .prepare(
-            `SELECT * FROM campaigns
-             WHERE user_id = ? AND status = 'approved' AND (scheduled_at IS NULL OR scheduled_at <= ?)`
-          )
-          .all(userId, nowIso)
-      : db
-          .prepare(
-            `SELECT * FROM campaigns
-             WHERE status = 'approved' AND (scheduled_at IS NULL OR scheduled_at <= ?)`
-          )
-          .all(nowIso)
-  ) as unknown as CampaignRecord[];
+  const due = userId
+    ? await db.queryAll<CampaignRecord>(
+        `SELECT * FROM campaigns
+         WHERE user_id = ? AND status = 'approved' AND (scheduled_at IS NULL OR scheduled_at <= ?)`,
+        [userId, nowIso]
+      )
+    : await db.queryAll<CampaignRecord>(
+        `SELECT * FROM campaigns
+         WHERE status = 'approved' AND (scheduled_at IS NULL OR scheduled_at <= ?)`,
+        [nowIso]
+      );
 
   let publishedCount = 0;
   for (const camp of due) {
     const outcome = await publishCampaignToInstagram(camp, requestOrigin);
     if (outcome.ok) {
-      db.prepare(
+      await db.execute(
         `UPDATE campaigns
          SET status = 'published', published_at = ?, publish_mode = ?, ig_media_id = ?, ig_permalink = ?, error_message = NULL
-         WHERE id = ?`
-      ).run(new Date().toISOString(), outcome.mode, outcome.igMediaId, outcome.igPermalink, camp.id);
+         WHERE id = ?`,
+        [new Date().toISOString(), outcome.mode, outcome.igMediaId, outcome.igPermalink, camp.id]
+      );
       publishedCount++;
     } else {
-      db.prepare(`UPDATE campaigns SET status = 'failed', error_message = ? WHERE id = ?`).run(
+      await db.execute(`UPDATE campaigns SET status = 'failed', error_message = ? WHERE id = ?`, [
         outcome.message,
-        camp.id
-      );
+        camp.id,
+      ]);
     }
   }
   return publishedCount;

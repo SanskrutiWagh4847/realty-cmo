@@ -212,35 +212,35 @@ export default function HomePage() {
             : "sticky top-0 z-30 bg-[#1e1f21] text-white border-b border-white/10 shadow-sm"
         }
       >
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="flex h-16 items-center justify-between gap-4">
+        <div className="mx-auto max-w-[1440px] px-3 sm:px-5">
+          <div className="flex h-16 items-center justify-between gap-2 min-w-0">
             {/* Brand Logo */}
             <button
               onClick={() => setTab("overview")}
-              className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer"
+              className="flex items-center gap-2 text-left shrink-0 cursor-pointer"
             >
-              <div className="flex h-9 w-9 items-center justify-center border border-[#d4bf6b]/55 bg-black/40 text-[#d4bf6b]">
+              <div className="flex h-8 w-8 items-center justify-center border border-[#d4bf6b]/55 bg-black/40 text-[#d4bf6b]">
                 <Building2 className="h-4 w-4" />
               </div>
-              <div>
-                <p className="text-xs sm:text-sm font-extrabold tracking-[0.16em] uppercase text-white">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold tracking-[0.12em] uppercase text-white truncate max-w-[140px] sm:max-w-[180px]">
                   {companyDisplayName}
                 </p>
-                <p className="text-[10px] tracking-[0.18em] uppercase text-stone-300 hidden sm:block">
+                <p className="text-[9.5px] tracking-[0.12em] uppercase text-stone-300 hidden sm:block truncate max-w-[160px]">
                   {settingsData?.settings.instagram_handle || "@vivek_enterprises28"}
                 </p>
               </div>
             </button>
 
             {/* Desktop Centered Architectural Links */}
-            <nav className="hidden lg:flex items-center gap-1">
+            <nav className="hidden xl:flex items-center gap-0.5 min-w-0 overflow-x-auto">
               {navItems.map((item) => {
                 const active = tab === item.id;
                 return (
                   <button
                     key={item.id}
                     onClick={() => setTab(item.id)}
-                    className={`relative inline-flex items-center gap-1.5 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.12em] whitespace-nowrap transition cursor-pointer ${
+                    className={`relative inline-flex items-center gap-1 px-2 py-2 text-[10.5px] font-bold uppercase tracking-[0.06em] whitespace-nowrap transition cursor-pointer ${
                       active
                         ? "text-[#e5d287]"
                         : "text-stone-200/85 hover:text-white"
@@ -254,17 +254,17 @@ export default function HomePage() {
                       </span>
                     )}
                     {active && (
-                      <span className="absolute inset-x-3 bottom-0.5 h-0.5 bg-[#d4bf6b]" />
+                      <span className="absolute inset-x-2 bottom-0.5 h-0.5 bg-[#d4bf6b]" />
                     )}
                   </button>
                 );
               })}
             </nav>
 
-            {/* Right Status & Actions */}
-            <div className="flex items-center gap-2.5 shrink-0 text-xs">
+            {/* Right Status & Actions (Pinned cleanly inside viewport) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 text-xs">
               <span
-                className="hidden sm:inline-flex items-center gap-1.5 border border-white/15 bg-black/30 px-2.5 py-1 text-[11px] font-medium text-stone-200"
+                className="hidden sm:inline-flex items-center gap-1.5 border border-white/15 bg-black/35 px-2 py-1 text-[10.5px] font-medium text-stone-200 whitespace-nowrap"
                 title={lastSynced ? `Updated ${lastSynced}` : "Syncing"}
               >
                 <span
@@ -281,24 +281,24 @@ export default function HomePage() {
                 onClick={loadAll}
                 disabled={syncing}
                 title="Refresh workspace data"
-                className="inline-flex items-center gap-1 border border-white/20 bg-white/10 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-white hover:bg-white/20 transition cursor-pointer"
+                className="inline-flex items-center gap-1 border border-white/25 bg-white/10 px-2 py-1.5 text-[10.5px] font-semibold uppercase tracking-wider text-white hover:bg-white/20 transition cursor-pointer"
               >
                 <RefreshCw className={`h-3 w-3 ${syncing ? "animate-spin" : ""}`} />
-                <span className="hidden xl:inline">Sync</span>
+                <span className="hidden sm:inline">Sync</span>
               </button>
 
               <button
                 onClick={handleLogout}
-                className="inline-flex items-center gap-1 border border-white/20 bg-white/5 px-2.5 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-200 hover:bg-white/15 transition cursor-pointer"
+                className="inline-flex items-center gap-1 border border-white/35 bg-black/45 px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-white hover:bg-rose-600/80 hover:border-rose-400 transition cursor-pointer whitespace-nowrap"
               >
                 <LogOut className="h-3 w-3" />
-                <span className="hidden sm:inline">Sign Out</span>
+                <span>Sign Out</span>
               </button>
             </div>
           </div>
 
-          {/* Mobile/Tablet Horizontal Scrollable Links */}
-          <nav className="flex lg:hidden items-center gap-1.5 overflow-x-auto pb-2.5 pt-0.5">
+          {/* Mobile/Laptop (<xl) Horizontal Scrollable Links */}
+          <nav className="flex xl:hidden items-center gap-1.5 overflow-x-auto pb-2.5 pt-0.5">
             {navItems.map((item) => {
               const active = tab === item.id;
               return (

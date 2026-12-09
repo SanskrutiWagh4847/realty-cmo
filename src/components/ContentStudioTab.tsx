@@ -246,6 +246,22 @@ export function ContentStudioTab({
     }));
   }
 
+  async function safeParseJson<T = Record<string, unknown>>(res: Response): Promise<T> {
+    const text = await res.text();
+    if (!text.trim()) {
+      throw new Error(
+        `Server returned an empty response (HTTP ${res.status}). On Render free tier it may have restarted — wait 15s and retry.`
+      );
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      throw new Error(
+        `Server returned HTTP ${res.status} (${text.slice(0, 90).replace(/<[^>]+>/g, "").trim() || "non-JSON"}). Please retry in a few seconds.`
+      );
+    }
+  }
+
   async function handlePhotoUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -259,13 +275,14 @@ export function ContentStudioTab({
         headers: { "ngrok-skip-browser-warning": "true" },
         body: fd,
       });
-      const data = await res.json();
+      const data = await safeParseJson<{ url?: string; imageUrl?: string; error?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Upload failed");
-      const newPhoto = { label: file.name.slice(0, 26), url: data.url as string };
+      const uploadedUrl = (data.url || data.imageUrl || "") as string;
+      const newPhoto = { label: file.name.slice(0, 26), url: uploadedUrl };
       setUploadedPhotos((prev) => [newPhoto, ...prev]);
-      setCustomImageUrl(data.url as string);
+      setCustomImageUrl(uploadedUrl);
       if (contentType === "reel") {
-        setReelBgUrls((prev) => [data.url as string, ...prev.slice(0, 3)]);
+        setReelBgUrls((prev) => [uploadedUrl, ...prev.slice(0, 3)]);
       }
       setFeedback({ type: "ok", text: `Uploaded photo "${file.name}" for Vivek Enterprises.` });
     } catch (err) {
@@ -344,7 +361,7 @@ export function ContentStudioTab({
         },
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await safeParseJson<{ error?: string }>(res);
       if (!res.ok) throw new Error(data.error || "Failed to generate campaign");
       setFeedback({
         type: "ok",
@@ -385,7 +402,11 @@ export function ContentStudioTab({
           scheduledAt: action === "approve_schedule" ? e.scheduledAt : undefined,
         }),
       });
-      const data = await res.json();
+      const data = await safeParseJson<{
+        error?: string;
+        publishResult?: { error?: string };
+        campaign?: CampaignItem;
+      }>(res);
       if (!res.ok) throw new Error(data.error || `Action ${action} failed`);
 
       if (action === "approve_publish" && data.publishResult?.error) {

@@ -17,11 +17,17 @@ COPY package*.json ./
 RUN npm ci
 
 COPY . .
-RUN npm run build
+RUN npm run build \
+  && rm -rf .next/standalone/.next/static .next/standalone/public .next/standalone/scripts \
+  && cp -r .next/static .next/standalone/.next/static \
+  && ln -s /app/public /app/.next/standalone/public \
+  && ln -s /app/scripts /app/.next/standalone/scripts
 
 EXPOSE 3000
 ENV NODE_ENV=production
 ENV PORT=3000
+ENV HOSTNAME=0.0.0.0
 ENV PYTHONUTF8=1
+ENV NODE_OPTIONS="--max-old-space-size=240"
 
-CMD ["npm", "run", "start"]
+CMD ["node", ".next/standalone/server.js"]

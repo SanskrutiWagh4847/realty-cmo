@@ -8,6 +8,7 @@ export async function POST(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
+  try {
   const body = (await req.json()) as {
     mode?: "inventory" | "custom";
     propertyId?: number;
@@ -162,4 +163,11 @@ export async function POST(req: Request) {
 
   const created = await db.queryOne<CampaignRecord>("SELECT * FROM campaigns WHERE id = ?", [newId]);
   return NextResponse.json({ campaign: created }, { status: 201 });
+  } catch (err) {
+    console.error("[campaigns/generate] error:", err);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to generate campaign media." },
+      { status: 500 }
+    );
+  }
 }

@@ -1,3 +1,4 @@
+import gc
 import json
 import math
 import os
@@ -522,7 +523,11 @@ def generate_ambient_wav(out_wav: str, duration_sec: float):
             s_l = int(max(-1.0, min(1.0, lp_l * 0.55 * master_env)) * 32767)
             s_r = int(max(-1.0, min(1.0, lp_r * 0.55 * master_env)) * 32767)
             chunk.extend(struct.pack("<hh", s_l, s_r))
-        wf.writeframes(chunk)
+            if len(chunk) >= 16384:
+                wf.writeframes(chunk)
+                chunk.clear()
+        if chunk:
+            wf.writeframes(chunk)
 
 
 def main():
@@ -569,7 +574,10 @@ def main():
         highlights=highlights,
         scene_progress=(0, max(1, len(payload.get("scenes") or []))) if is_reel else None,
     )
-    cover.save(out_image_path, format="JPEG", quality=94)
+    cover.save(out_image_path, format="JPEG", quality=92)
+    cover.close()
+    del cover
+    gc.collect()
 
     video_ok = False
     if is_reel and out_video_path:
@@ -582,16 +590,14 @@ def main():
                 {"durationSec": "3-6s", "overlayText": spec_badge, "voiceover": subheadline},
                 {"durationSec": "6-9s", "overlayText": cta, "voiceover": property_title},
             ]
-            scene_dur = 3.2
-            fade_dur = 0.5
+            scene_dur = 3.0
             fps = 24
             frames_per_scene = int(scene_dur * fps)
-            total_dur = len(scenes) * scene_dur - (len(scenes) - 1) * fade_dur
+            total_dur = len(scenes) * scene_dur
             theme = THEMES.get(template_style, THEMES["modern_mint"])
 
             with tempfile.TemporaryDirectory() as tmpdir:
-                inputs = []
-                filter_parts = []
+                scene_clips = []
                 for idx, sc in enumerate(scenes):
                     sc_bg = reel_bg_paths[idx % len(reel_bg_paths)] if reel_bg_paths else bg_path
                     bg_img = build_background_layer(720, 1280, sc_bg, theme).convert("RGB")
@@ -611,68 +617,114 @@ def main():
                     )
                     bg_file = os.path.join(tmpdir, f"bg_{idx:02d}.jpg")
                     fg_file = os.path.join(tmpdir, f"fg_{idx:02d}.png")
-                    bg_img.save(bg_file, format="JPEG", quality=92)
+                    scene_mp4 = os.path.join(tmpdir, f"scene_{idx:02d}.mp4")
+                    bg_img.save(bg_file, format="JPEG", quality=90)
                     fg_img.save(fg_file, format="PNG")
-                    inputs.extend(["-i", bg_file, "-loop", "1", "-t", str(scene_dur), "-i", fg_file])
+                    bg_img.close()
+                    fg_img.close()
+                    del bg_img, fg_img
+                    gc.collect()
 
-                    bg_in = idx * 2
-                    fg_in = idx * 2 + 1
                     zoom_expr = (
-                        "min(zoom+0.0014,1.12)"
+                        "min(zoom+0.0014,1.10)"
                         if idx % 2 == 0
-                        else "if(lte(zoom,1.0),1.12,max(1.0,zoom-0.0014))"
+                        else "if(lte(zoom,1.0),1.10,max(1.0,zoom-0.0014))"
                     )
-                    filter_parts.append(
-                        f"[{bg_in}:v]scale=900:1600,zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d={frames_per_scene}:s=720x1280:fps={fps}[z{idx}];"
-                        f"[z{idx}][{fg_in}:v]overlay=0:0:shortest=1,format=yuv420p[sc{idx}]"
-                    )
+                    fade_filters = []
+                    if idx > 0:
+                        fade_filters.append("fade=t=in:st=0:d=0.25")
+                    if idx < len(scenes) - 1:
+                        fade_filters.append(f"fade=t=out:st={scene_dur - 0.25:.2f}:d=0.25")
+                    fade_chain = ("," + ",".join(fade_filters)) if fade_filters else ""
 
-                audio_idx = len(scenes) * 2
+                    # Encode one scene at a time with -threads 1 to keep peak RAM minimal on 512MB hosts
+                    scene_filter = (
+                        f"[0:v]scale=792:1408,zoompan=z='{zoom_expr}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+                        f"d={frames_per_scene}:s=720x1280:fps={fps}[z];"
+                        f"[z][1:v]overlay=0:0:shortest=1{fade_chain},format=yuv420p[vout]"
+                    )
+                    scene_cmd = [
+                        ffmpeg_exe,
+                        "-y",
+                        "-threads",
+                        "1",
+                        "-i",
+                        bg_file,
+                        "-loop",
+                        "1",
+                        "-t",
+                        str(scene_dur),
+                        "-i",
+                        fg_file,
+                        "-filter_complex",
+                        scene_filter,
+                        "-map",
+                        "[vout]",
+                        "-an",
+                        "-c:v",
+                        "libx264",
+                        "-preset",
+                        "superfast",
+                        "-crf",
+                        "26",
+                        "-maxrate",
+                        "1400k",
+                        "-bufsize",
+                        "700k",
+                        "-r",
+                        str(fps),
+                        scene_mp4,
+                    ]
+                    sc_proc = subprocess.run(scene_cmd, capture_output=True, text=True, timeout=45)
+                    for tmp_img in (bg_file, fg_file):
+                        if os.path.exists(tmp_img):
+                            os.remove(tmp_img)
+                    if sc_proc.returncode != 0 or not os.path.exists(scene_mp4):
+                        raise RuntimeError(f"Scene {idx} encode failed: {sc_proc.stderr[-300:]}")
+                    scene_clips.append(scene_mp4)
+
+                concat_txt = os.path.join(tmpdir, "concat.txt")
+                with open(concat_txt, "w", encoding="utf-8") as cf:
+                    for clip_path in scene_clips:
+                        safe_clip = clip_path.replace("\\", "/").replace("'", "'\\''")
+                        cf.write(f"file '{safe_clip}'\n")
+
                 if audio_mode == "ambient":
-                    wav_path = os.path.join(tmpdir, "ambient.wav")
-                    generate_ambient_wav(wav_path, total_dur + 0.5)
-                    inputs.extend(["-i", wav_path])
+                    audio_file = os.path.join(tmpdir, "ambient.wav")
+                    generate_ambient_wav(audio_file, total_dur + 0.3)
+                    audio_args = ["-i", audio_file]
                 else:
-                    inputs.extend(["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"])
+                    audio_args = ["-f", "lavfi", "-i", "anullsrc=channel_layout=stereo:sample_rate=44100"]
 
-                if len(scenes) == 1:
-                    filter_parts.append("[sc0]fps=24,format=yuv420p[vfinal]")
-                else:
-                    prev_label = "sc0"
-                    for i in range(1, len(scenes)):
-                        offset = round(i * (scene_dur - fade_dur), 2)
-                        out_label = "vout" if i == len(scenes) - 1 else f"xf{i}"
-                        transition = "fade" if i % 2 == 1 else "slideleft"
-                        filter_parts.append(
-                            f"[{prev_label}][sc{i}]xfade=transition={transition}:duration={fade_dur}:offset={offset}[{out_label}]"
-                        )
-                        prev_label = out_label
-                    filter_parts.append("[vout]fps=24,format=yuv420p[vfinal]")
-
-                filter_complex = ";".join(filter_parts)
                 os.makedirs(os.path.dirname(out_video_path), exist_ok=True)
-                cmd = [
+                mux_cmd = [
                     ffmpeg_exe,
                     "-y",
-                    *inputs,
-                    "-filter_complex",
-                    filter_complex,
+                    "-threads",
+                    "1",
+                    "-f",
+                    "concat",
+                    "-safe",
+                    "0",
+                    "-i",
+                    concat_txt,
+                    *audio_args,
                     "-map",
-                    "[vfinal]",
+                    "0:v",
                     "-map",
-                    f"{audio_idx}:a",
+                    "1:a",
                     "-c:v",
-                    "libx264",
-                    "-preset",
-                    "veryfast",
+                    "copy",
                     "-c:a",
                     "aac",
+                    "-b:a",
+                    "96k",
                     "-shortest",
                     "-movflags",
                     "+faststart",
                     out_video_path,
                 ]
-                proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+                proc = subprocess.run(mux_cmd, capture_output=True, text=True, timeout=45)
                 if proc.returncode == 0 and os.path.exists(out_video_path):
                     video_ok = True
                 else:

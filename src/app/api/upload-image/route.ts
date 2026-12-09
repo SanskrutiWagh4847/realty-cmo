@@ -43,7 +43,7 @@ export async function POST(req: Request) {
       if (cloudUrl) imageUrl = cloudUrl;
     }
 
-    return NextResponse.json({ imageUrl }, { status: 201 });
+    return NextResponse.json({ url: imageUrl, imageUrl }, { status: 201 });
   } catch (err) {
     return NextResponse.json(
       { error: err instanceof Error ? err.message : "Image upload failed." },

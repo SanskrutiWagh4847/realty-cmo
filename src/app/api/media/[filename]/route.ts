@@ -13,6 +13,8 @@ function parseScenesSafe(json: string): ReelScene[] {
   }
 }
 
+const inflightRecovery = new Map<string, Promise<void>>();
+
 export async function GET(
   _req: Request,
   context: { params: Promise<{ filename: string }> }
@@ -28,33 +30,42 @@ export async function GET(
   let asset = await readMediaAsset(safeName);
 
   if (!asset && (ext === ".jpg" || ext === ".mp4")) {
-    const db = await getDb();
-    const camp = await db.queryOne<CampaignRecord>(
-      "SELECT * FROM campaigns WHERE media_url LIKE ? OR video_url LIKE ? LIMIT 1",
-      [`%${safeName}`, `%${safeName}`]
-    );
+    let pending = inflightRecovery.get(safeName);
+    if (!pending) {
+      pending = (async () => {
+        const db = await getDb();
+        const camp = await db.queryOne<CampaignRecord>(
+          "SELECT * FROM campaigns WHERE media_url LIKE ? OR video_url LIKE ? LIMIT 1",
+          [`%${safeName}`, `%${safeName}`]
+        );
 
-    if (camp) {
-      const settings = await getSettings(camp.user_id || 1);
-      const idSlug = path.basename(safeName, ext);
-      await renderCampaignMedia({
-        idSlug,
-        contentType: camp.content_type,
-        propertyType: camp.property_type,
-        businessName: settings.business_name,
-        propertyTitle: camp.property_title,
-        headline: camp.headline,
-        subheadline: camp.subheadline,
-        specBadge: camp.spec_badge,
-        cta: camp.cta,
-        location: settings.city,
-        bgImageUrl: camp.bg_image_url,
-        templateStyle: camp.template_style || "modern_mint",
-        aspectRatio: camp.aspect_ratio || "1:1",
-        scenes: parseScenesSafe(camp.scenes_json),
+        if (camp) {
+          const settings = await getSettings(camp.user_id || 1);
+          const idSlug = path.basename(safeName, ext);
+          await renderCampaignMedia({
+            idSlug,
+            contentType: camp.content_type,
+            propertyType: camp.property_type,
+            businessName: settings.business_name,
+            propertyTitle: camp.property_title,
+            headline: camp.headline,
+            subheadline: camp.subheadline,
+            specBadge: camp.spec_badge,
+            cta: camp.cta,
+            location: settings.city,
+            bgImageUrl: camp.bg_image_url,
+            templateStyle: camp.template_style || "modern_mint",
+            aspectRatio: camp.aspect_ratio || "1:1",
+            scenes: parseScenesSafe(camp.scenes_json),
+          });
+        }
+      })().finally(() => {
+        inflightRecovery.delete(safeName);
       });
-      asset = await readMediaAsset(safeName);
+      inflightRecovery.set(safeName, pending);
     }
+    await pending;
+    asset = await readMediaAsset(safeName);
   }
 
   if (!asset) {
